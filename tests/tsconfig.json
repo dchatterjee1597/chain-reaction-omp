@@ -8,6 +8,7 @@
     "./**/*.ts",
     "../worker-configuration.d.ts",
     "../src/client/routing.ts",
+    "../src/engine/**/*.ts",
     "../src/server/**/*.ts",
     "../src/shared/**/*.ts"
   ]

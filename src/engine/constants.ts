@@ -1,0 +1,6 @@
+export const BOARD_COLUMNS = 11;
+export const BOARD_ROWS = 6;
+export const BOARD_CELL_COUNT = BOARD_COLUMNS * BOARD_ROWS;
+
+export const MAX_SOURCE_EXPLOSIONS_PER_MOVE = 10_000;
+export const MAX_CASCADE_WAVES_PER_MOVE = 2_000;

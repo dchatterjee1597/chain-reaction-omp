@@ -34,6 +34,7 @@ export default tseslint.config(
       },
       parserOptions: {
         project: [
+          "./tsconfig.engine.json",
           "./tsconfig.app.json",
           "./tsconfig.worker.json",
           "./tsconfig.node.json",

@@ -45,10 +45,31 @@ Final validation:
 
 ## Milestone 1 — Pure deterministic game engine
 
-Status: **not started; deliberately deferred**
+Status: **complete; awaiting project-owner review**
 
-- Implement the isolated 11 × 6 board model, adjacency, critical mass, legal placement, deterministic simultaneous cascade waves, canonical hashing, invariants, safety limits, elimination, victory, and turn progression.
-- Add the complete deterministic engine test matrix required by `SPEC.md` section 42.1.
+- [x] Re-read `SPEC.md` and `TASKS.md`, inspect `package.json` and `package-lock.json`, and confirm no Milestone 1 blocker.
+- [x] Replace every direct dependency declared as `"latest"` with its exact existing lockfile resolution without changing the dependency graph.
+- [x] Create a pure, isolated `src/engine/` boundary with focused board, rules, cascade, outcome, hashing, and resolution modules.
+- [x] Implement the fixed 11 × 6 board, derived adjacency/critical mass/stable capacity, immutable helpers, and maximum stable total.
+- [x] Implement typed deterministic rejection for unknown, out-of-bounds, wrong-turn, eliminated-player, and opponent-cell moves.
+- [x] Implement simultaneous row-major cascade waves, atomic contributions, ownership conversion, repeated later-wave explosions, and orb conservation.
+- [x] Implement opening-round protection, elimination, fixed-order turn progression, eliminated-player skipping, victory, and decisive-wave truncation.
+- [x] Implement canonical serialization/hashing, same-move cycle detection, safety ceilings, and impossible-no-owner handling.
+- [x] Document and export the small public engine API centered on `resolveMove`.
+- [x] Add all 22 engine-test categories from `SPEC.md` section 42.1 plus input-immutability and canonical-byte-equivalence coverage.
+- [x] Run and pass type checking, linting, formatting verification, tests, build, and the aggregate check.
+- [x] Stop for project-owner review before Milestone 2.
+
+Final validation:
+
+- `npm run typecheck`: passed; generated Worker bindings remain current and the engine compiles in a separate ES-only strict TypeScript project.
+- `npm run lint`: passed with zero warnings.
+- `npm run format:check`: passed.
+- `npm test`: 6 files passed, 48 tests passed, including every engine category required by `SPEC.md` section 42.1.
+- `npm run build`: passed for both the unchanged placeholder Worker and client environments.
+- `npm run check`: passed as the final aggregate gate.
+- Missing-local-secret warnings remain expected because no real secrets were created or added.
+- No deployment, production secret creation, remote resource operation, authentication work, room-state work, persistence work, protocol work, lobby work, UI work, or animation work was performed.
 
 ## Milestone 2 — Durable room state machine and persistence
 
