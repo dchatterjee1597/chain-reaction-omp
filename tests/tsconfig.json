@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.worker.json",
+  "compilerOptions": {
+    "composite": true,
+    "types": ["@cloudflare/vitest-pool-workers/types"]
+  },
+  "include": [
+    "./**/*.ts",
+    "../worker-configuration.d.ts",
+    "../src/client/routing.ts",
+    "../src/server/**/*.ts",
+    "../src/shared/**/*.ts"
+  ]
+}

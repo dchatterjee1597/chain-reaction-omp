@@ -1,0 +1,6 @@
+# Copy this file to .dev.vars for local development, replace every placeholder,
+# and never commit the resulting .dev.vars file.
+
+ADMIN_PASSWORD_HASH="<worker-compatible-password-hash>"
+SESSION_SIGNING_KEY="<at-least-32-random-bytes-encoded>"
+INVITE_TOKEN="<at-least-32-random-bytes-encoded>"
