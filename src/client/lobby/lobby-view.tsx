@@ -23,11 +23,13 @@ export function LobbyView({
   administratorView,
   onRefresh,
   preview = false,
+  interactionDisabled = false,
 }: Readonly<{
   snapshot: LobbySnapshot;
   administratorView: boolean;
   onRefresh: () => void;
   preview?: boolean;
+  interactionDisabled?: boolean;
 }>) {
   const action = useActionRequest(onRefresh);
   const currentParticipant = snapshot.roster.find(
@@ -62,7 +64,7 @@ export function LobbyView({
   const spectating = snapshot.roster.filter(
     ({ lobbyRole }) => lobbyRole === "SPECTATING",
   );
-  const controlsDisabled = action.pending || preview;
+  const controlsDisabled = action.pending || preview || interactionDisabled;
 
   const changeRole = (lobbyRole: LobbyRole): void => {
     action.run((clientActionId, signal) =>

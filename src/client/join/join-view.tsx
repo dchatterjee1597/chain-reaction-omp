@@ -26,12 +26,20 @@ export function GenericUnavailableInvitation() {
 export function JoinView({
   session,
   onRefresh,
+  interactionDisabled = false,
 }: Readonly<{
   session: SessionSummary;
   onRefresh: () => void;
+  interactionDisabled?: boolean;
 }>) {
   if (session.category === "INVITATION_ACCESS") {
-    return <InvitationAccessView session={session} onRefresh={onRefresh} />;
+    return (
+      <InvitationAccessView
+        session={session}
+        onRefresh={onRefresh}
+        interactionDisabled={interactionDisabled}
+      />
+    );
   }
   if (session.category === "PENDING_ADMISSION") {
     return (
@@ -76,6 +84,7 @@ export function JoinView({
           snapshot={session.lobby}
           administratorView={false}
           onRefresh={onRefresh}
+          interactionDisabled={interactionDisabled}
         />
         <AppFooter />
       </PageLayout>
@@ -101,9 +110,11 @@ export function JoinView({
 function InvitationAccessView({
   session,
   onRefresh,
+  interactionDisabled,
 }: Readonly<{
   session: Extract<SessionSummary, { category: "INVITATION_ACCESS" }>;
   onRefresh: () => void;
+  interactionDisabled: boolean;
 }>) {
   const [username, setUsername] = useState("");
   const action = useActionRequest(onRefresh);
@@ -176,7 +187,7 @@ function InvitationAccessView({
           maxLength={256}
           autoComplete="nickname"
           required
-          disabled={action.pending}
+          disabled={action.pending || interactionDisabled}
           onChange={(event) => {
             setUsername(event.currentTarget.value);
           }}
@@ -188,7 +199,7 @@ function InvitationAccessView({
         <button
           className="button button--primary button--full"
           type="submit"
-          disabled={action.pending}
+          disabled={action.pending || interactionDisabled}
         >
           {action.pending ? "Sending request…" : "Ask to join"}
         </button>

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import type { RealtimeConnectionState } from "../transport/realtime-transport";
 import { formatDuration } from "../utils/format";
 
 export function StatusBanner({
@@ -32,6 +33,67 @@ export function ConnectionStatus({
       <span className="connection__marker" aria-hidden="true" />
       {connected ? "Connected" : "Disconnected"}
     </span>
+  );
+}
+
+export function RealtimeStatus({
+  state,
+  onRetry,
+}: Readonly<{
+  state: RealtimeConnectionState | null;
+  onRetry: () => void;
+}>) {
+  if (state === null) {
+    return null;
+  }
+  if (state === "CONNECTED") {
+    return <StatusBanner tone="success">Connected</StatusBanner>;
+  }
+  if (state === "CONNECTING") {
+    return (
+      <StatusBanner tone="neutral" live>
+        Connecting…
+      </StatusBanner>
+    );
+  }
+  if (state === "RECONNECTING") {
+    return (
+      <StatusBanner tone="warning" live>
+        Reconnecting…
+      </StatusBanner>
+    );
+  }
+  if (state === "RETRY_REQUIRED") {
+    return (
+      <StatusBanner tone="warning" live>
+        Reconnecting… Automatic attempts paused.
+        <button className="button button--text" type="button" onClick={onRetry}>
+          Retry connection
+        </button>
+      </StatusBanner>
+    );
+  }
+  if (state === "DUPLICATE_TAB") {
+    return (
+      <StatusBanner tone="danger" live>
+        <strong>Duplicate tab</strong>
+        <span>This game session is already open in another tab.</span>
+      </StatusBanner>
+    );
+  }
+  if (state === "SESSION_INVALIDATED") {
+    return (
+      <StatusBanner tone="danger" live>
+        <strong>Session invalidated</strong>
+        <span>Sign in or join again to continue.</span>
+      </StatusBanner>
+    );
+  }
+  return (
+    <StatusBanner tone="danger" live>
+      <strong>Protocol update required</strong>
+      <span>Reload this page to use the current game protocol.</span>
+    </StatusBanner>
   );
 }
 

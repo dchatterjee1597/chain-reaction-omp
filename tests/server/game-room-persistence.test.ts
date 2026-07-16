@@ -88,7 +88,10 @@ async function startMatch(stub: RoomStub): Promise<RoomAggregate> {
   return availableAggregate(stub);
 }
 
-async function placeCurrentPlayer(stub: RoomStub): Promise<RoomAggregate> {
+async function placeCurrentPlayer(
+  stub: RoomStub,
+  postponeDeadline = false,
+): Promise<RoomAggregate> {
   const before = await availableAggregate(stub);
   const match = before.room.match;
   if (match === null) {
@@ -101,7 +104,7 @@ async function placeCurrentPlayer(stub: RoomStub): Promise<RoomAggregate> {
   const isAdmin = before.room.participants.find(
     (participant) => participant.id === current.participantId,
   )?.isAdmin;
-  await executeApplied(stub, {
+  const command: RoomCommand = {
     type: "PLACE_ORB",
     clientActionId: "place-orb",
     actor: isAdmin
@@ -111,7 +114,49 @@ async function placeCurrentPlayer(stub: RoomStub): Promise<RoomAggregate> {
     turnNumber: match.turnNumber,
     row: 2,
     column: 5,
-  });
+  };
+  if (postponeDeadline) {
+    await runInDurableObject(stub, async (instance, state) => {
+      const result = await instance.executeCommand(command);
+      expect(result.status).toBe("APPLIED");
+      const dueAt = Date.now() + 60_000;
+      const roomRow = state.storage.sql
+        .exec<{ state_json: string }>(
+          "SELECT state_json FROM room_state WHERE singleton = 1",
+        )
+        .one();
+      const room = JSON.parse(roomRow.state_json) as {
+        match?: { pendingResolution?: { presentationEndsAt?: number } };
+      };
+      const deadlineRow = state.storage.sql
+        .exec<{ deadline_id: string; payload_json: string }>(
+          "SELECT deadline_id, payload_json FROM room_deadlines WHERE kind = 'RESOLUTION_COMPLETE'",
+        )
+        .one();
+      const deadline = JSON.parse(deadlineRow.payload_json) as {
+        dueAt?: number;
+      };
+      if (room.match?.pendingResolution === undefined) {
+        throw new Error("Expected pending resolution metadata.");
+      }
+      room.match.pendingResolution.presentationEndsAt = dueAt;
+      deadline.dueAt = dueAt;
+      state.storage.sql.exec(
+        "UPDATE room_state SET state_json = ? WHERE singleton = 1",
+        JSON.stringify(room),
+      );
+      state.storage.sql.exec(
+        `UPDATE room_deadlines SET due_at = ?, payload_json = ?
+         WHERE deadline_id = ?`,
+        dueAt,
+        JSON.stringify(deadline),
+        deadlineRow.deadline_id,
+      );
+      await state.storage.setAlarm(dueAt);
+    });
+  } else {
+    await executeApplied(stub, command);
+  }
   return availableAggregate(stub);
 }
 
@@ -120,45 +165,6 @@ async function expectExactReconstruction(stub: RoomStub): Promise<void> {
   await evictDurableObject(stub);
   const after = await availableAggregate(stub);
   expect(canonicalSerialize(after)).toBe(canonicalSerialize(before));
-}
-
-async function postponeResolutionDeadline(stub: RoomStub): Promise<void> {
-  await runInDurableObject(stub, async (_instance, state) => {
-    const dueAt = Date.now() + 60_000;
-    const roomRow = state.storage.sql
-      .exec<{ state_json: string }>(
-        "SELECT state_json FROM room_state WHERE singleton = 1",
-      )
-      .one();
-    const room = JSON.parse(roomRow.state_json) as {
-      match?: { pendingResolution?: { presentationEndsAt?: number } };
-    };
-    const deadlineRow = state.storage.sql
-      .exec<{ deadline_id: string; payload_json: string }>(
-        "SELECT deadline_id, payload_json FROM room_deadlines WHERE kind = 'RESOLUTION_COMPLETE'",
-      )
-      .one();
-    const deadline = JSON.parse(deadlineRow.payload_json) as {
-      dueAt?: number;
-    };
-    if (room.match?.pendingResolution === undefined) {
-      throw new Error("Expected pending resolution metadata.");
-    }
-    room.match.pendingResolution.presentationEndsAt = dueAt;
-    deadline.dueAt = dueAt;
-    state.storage.sql.exec(
-      "UPDATE room_state SET state_json = ? WHERE singleton = 1",
-      JSON.stringify(room),
-    );
-    state.storage.sql.exec(
-      `UPDATE room_deadlines SET due_at = ?, payload_json = ?
-       WHERE deadline_id = ?`,
-      dueAt,
-      JSON.stringify(deadline),
-      deadlineRow.deadline_id,
-    );
-    await state.storage.setAlarm(dueAt);
-  });
 }
 
 describe("GameRoom SQLite persistence", () => {
@@ -306,7 +312,7 @@ describe("GameRoom SQLite persistence", () => {
     const stub = env.GAME_ROOM.getByName("m2-restart-resolving");
     await prepareReadyLobby(stub);
     await startMatch(stub);
-    const resolving = await placeCurrentPlayer(stub);
+    const resolving = await placeCurrentPlayer(stub, true);
     expect(resolving.room.match?.pendingResolution).toMatchObject({
       matchId: resolving.room.match?.matchId,
       turnNumber: 1,
@@ -315,7 +321,6 @@ describe("GameRoom SQLite persistence", () => {
     expect(typeof resolving.room.match?.pendingResolution?.moveId).toBe(
       "string",
     );
-    await postponeResolutionDeadline(stub);
     await expectExactReconstruction(stub);
   });
 

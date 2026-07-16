@@ -47,11 +47,31 @@ export function UiPreviewPage() {
   return (
     <PageLayout
       eyebrow="Development only"
-      title="Milestone 4 UI preview"
+      title="Milestone 5 UI preview"
       description="Static fictional fixtures only. Every mutation control is disabled and no network request is made."
       wide
     >
       <div className="preview-grid">
+        <SectionCard title="Realtime — connecting">
+          <StatusBanner tone="neutral">Connecting…</StatusBanner>
+        </SectionCard>
+        <SectionCard title="Realtime — connected">
+          <StatusBanner tone="success">Connected</StatusBanner>
+        </SectionCard>
+        <SectionCard title="Realtime — reconnecting">
+          <StatusBanner tone="warning">Reconnecting…</StatusBanner>
+        </SectionCard>
+        <SectionCard title="Realtime — duplicate tab">
+          <StatusBanner tone="danger">
+            Duplicate tab — This game session is already open in another tab.
+          </StatusBanner>
+        </SectionCard>
+        <SectionCard title="Realtime — session invalidated">
+          <StatusBanner tone="danger">Session invalidated</StatusBanner>
+        </SectionCard>
+        <SectionCard title="Realtime — protocol update">
+          <StatusBanner tone="danger">Protocol update required</StatusBanner>
+        </SectionCard>
         <SectionCard title="Invitation — host offline">
           <StatusBanner tone="warning">
             The host is currently offline. Admission submission is unavailable.

@@ -133,6 +133,46 @@ describe("administrator admissions and roster controls", () => {
 });
 
 describe("ready lobby presentation and actions", () => {
+  it("disables mutable lobby and administrator controls while input-locked", () => {
+    const guest = render(
+      <LobbyView
+        snapshot={createGuestSession().lobby}
+        administratorView={false}
+        onRefresh={vi.fn()}
+        interactionDisabled
+      />,
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("Username").disabled).toBe(
+      true,
+    );
+    expect(
+      screen.getByLabelText<HTMLSelectElement>("Role for the next match")
+        .disabled,
+    ).toBe(true);
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", {
+        name: "Set Not Ready",
+      }).disabled,
+    ).toBe(true);
+    guest.unmount();
+
+    render(
+      <AdminDashboard
+        session={createAdminSession()}
+        onRefresh={vi.fn()}
+        interactionDisabled
+      />,
+    );
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Accept" })
+        .disabled,
+    ).toBe(true);
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Start Game" })
+        .disabled,
+    ).toBe(true);
+  });
+
   it("edits the current username without sending a participant identity", async () => {
     const requests = successFetch();
     const refresh = vi.fn();

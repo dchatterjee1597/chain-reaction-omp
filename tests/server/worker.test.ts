@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { PRIMARY_ROOM_NAME } from "../../src/shared/constants";
 
-describe("Milestone 0 Worker", () => {
+describe("Worker routing and Durable Object binding", () => {
   it("returns a non-sensitive health response", async () => {
     const response = await exports.default.fetch(
       "https://example.com/api/health",
@@ -15,7 +15,7 @@ describe("Milestone 0 Worker", () => {
     await expect(response.json()).resolves.toEqual({
       status: "ok",
       service: "chain-reaction-omp",
-      milestone: 0,
+      milestone: 5,
     });
   });
 
@@ -52,7 +52,7 @@ describe("Milestone 0 Worker", () => {
     expect(response.status).toBe(403);
   });
 
-  it("accepts a same-origin hibernation-ready WebSocket", async () => {
+  it("rejects an unauthenticated same-origin WebSocket upgrade", async () => {
     const response = await exports.default.fetch(
       new Request("https://example.com/api/ws", {
         headers: {
@@ -62,15 +62,8 @@ describe("Milestone 0 Worker", () => {
       }),
     );
 
-    expect(response.status).toBe(101);
-
-    const webSocket = response.webSocket;
-    if (webSocket === null) {
-      throw new Error("WebSocket response did not include a client socket");
-    }
-
-    webSocket.accept();
-    webSocket.close(1000, "test complete");
+    expect(response.status).toBe(401);
+    expect(response.webSocket).toBeNull();
   });
 
   it("migrates the named GameRoom through application SQL schema version 3", async () => {

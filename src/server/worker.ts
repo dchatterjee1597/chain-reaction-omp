@@ -28,6 +28,11 @@ import {
   validateSameOrigin,
 } from "./http";
 import type { SecurityMutationResult } from "./security/rpc";
+import {
+  INTERNAL_ADMIN_VERIFIER_HEADER,
+  INTERNAL_GUEST_VERIFIER_HEADER,
+  INTERNAL_INVITATION_VERIFIER_HEADER,
+} from "./realtime/internal-auth";
 
 export { GameRoom } from "./game-room";
 
@@ -63,7 +68,7 @@ function healthResponse(request: Request): Response {
   return jsonResponse({
     status: "ok",
     service: "chain-reaction-omp",
-    milestone: 0,
+    milestone: 5,
   });
 }
 
@@ -81,7 +86,35 @@ async function webSocketResponse(
   if (originError !== null) {
     return originError;
   }
-  return roomStub(env).fetch(request);
+  const verifiers = await requestVerifiers(request, env);
+  const internalHeaders = new Headers({
+    Origin: new URL(request.url).origin,
+    Upgrade: "websocket",
+  });
+  if (verifiers.adminVerifier !== null) {
+    internalHeaders.set(
+      INTERNAL_ADMIN_VERIFIER_HEADER,
+      verifiers.adminVerifier,
+    );
+  }
+  if (verifiers.guestVerifier !== null) {
+    internalHeaders.set(
+      INTERNAL_GUEST_VERIFIER_HEADER,
+      verifiers.guestVerifier,
+    );
+  }
+  if (verifiers.invitationVerifier !== null) {
+    internalHeaders.set(
+      INTERNAL_INVITATION_VERIFIER_HEADER,
+      verifiers.invitationVerifier,
+    );
+  }
+  return roomStub(env).fetch(
+    new Request("https://room.internal/api/ws", {
+      method: "GET",
+      headers: internalHeaders,
+    }),
+  );
 }
 
 async function requestVerifiers(

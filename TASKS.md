@@ -204,10 +204,59 @@ Corrective-pass validation recorded on 2026-07-16:
 
 ## Milestone 5 — WebSocket synchronization and presence
 
-Status: **not started**
+Status: **implemented; focused corrective pass awaiting project-owner review**
 
-- Implement the versioned runtime-validated protocol, role-specific snapshots, revisions, hibernation attachments, presence/liveness, reconnection, single controlling tabs, and broadcast sequencing.
-- Add multi-client WebSocket integration tests.
+- [x] Replace the placeholder upgrade with the Durable Object WebSocket Hibernation API and keep all recoverable connection state in safe runtime-validated attachments, durable session/room state, and attached sockets.
+- [x] Add the explicit `chain-reaction.v1` shared protocol with independent exact-field runtime validation, a 16 KiB inbound ceiling, bounded violation/rate handling, documented close codes, and all required server events and client actions.
+- [x] Authenticate same-origin upgrades exclusively from existing HttpOnly cookies through overwritten internal verifier headers, durable session resolution, and fail-closed category precedence.
+- [x] Centralize administrator, guest, pending-admission, and invitation `FULL_SNAPSHOT` construction and role-aware broadcasts without credential, pending-request, diagnostic, or roster privacy leaks.
+- [x] Make controlling WebSockets authoritative for approved-participant presence, preserving accepted room commands, revisions, guest retention/Ready reset, running administrator hold/recovery, and deadline paths.
+- [x] Enforce one healthy controller per participant identity, reject healthy duplicates with the exact required message, and permit server-decided stale takeover without an unnecessary presence mutation.
+- [x] Add application heartbeats, hibernation-safe liveness metadata, stale closure, and earliest-deadline integration with the existing one-alarm scheduler without heartbeat SQL writes.
+- [x] Broadcast persisted HTTP admission, username, role, Ready, removal, and Start Game results; support authoritative WebSocket actions including protocol-level `PLACE_ORB` and durable `clientActionId` replay.
+- [x] Add the focused browser transport, validated snapshot store, revision-gap recovery, match scoping, bounded exponential reconnect with jitter, visibility recovery, terminal states, cleanup, and bootstrap-poller handoff.
+- [x] Integrate realtime state into the accepted joining/lobby views, disable mutations while unsynchronized, retain the Milestone 6 game-interface placeholder, and add socket-free development-preview fixtures.
+- [x] Add permanent protocol, attachment, snapshot-privacy, multi-client hibernation, upgrade/authentication, presence, liveness, broadcast, raw-action, transport, synchronized-store, and connection-presentation tests while retaining all 200 accepted tests.
+- [x] Document the attachment/authentication/close-code design and local two-browser procedure, run every requested validation, remove `worker-startup.cpuprofile`, and stop for project-owner review before Milestone 6.
+
+Validation recorded on 2026-07-17:
+
+- `git diff --check`: passed.
+- `npm run typecheck`: passed; Wrangler-generated bindings are current and all strict TypeScript projects compile.
+- `npm run lint`: passed with zero warnings.
+- `npm run format:check`: passed.
+- `npm test`: 22 files passed, 269 tests passed (208 Worker/domain tests and 61 client tests).
+- `npm run build`: passed for Worker and client production environments.
+- `npm run check`: passed, including its repeated typecheck, lint, format, 269-test, and production-build stages.
+- `npx wrangler check startup`: passed; the 566-byte profile contained three nodes and three samples and was removed afterward.
+- `npm audit`: passed with 0 vulnerabilities.
+- Expected missing-local-secret warnings remain because no real secrets were generated, written, uploaded, or configured.
+- No commit, push, deployment, secret operation, or remote Cloudflare resource operation was performed. Milestone 6 has not begun.
+
+Focused invitation-privacy and revision-reconciliation corrective pass:
+
+- [x] Remove `roomPhase` from the invitation-access WebSocket snapshot type, exact runtime validator, role-aware builder, documentation, fixtures, and integration expectations while preserving pending-admission, approved-guest, and administrator snapshot behavior.
+- [x] Add permanent exact-object and privacy regressions proving invitation snapshots expose only `category`, `hostAvailable`, `admissionAvailable`, and `roomFull`, and reject `roomPhase` or any other additional field.
+- [x] Represent WebSocket connection health separately from snapshot synchronization, request one replacement snapshot per revision gap, retain the pre-gap revision and rendered snapshot, and refuse state-changing actions until validated reconciliation.
+- [x] Keep heartbeat and recovery traffic available during reconciliation, preserve stale-event and match-scope handling, and restore mutation availability only after a valid replacement `FULL_SNAPSHOT`.
+- [x] Add controlled transport, synchronized-store, and rendered-control regressions without changing the separately reviewed guest-offline lobby behavior or redesigning the client session/bootstrap lifecycle.
+- [x] Run the complete corrective validation suite, remove any generated startup profile, record exact results, and stop for project-owner review without beginning Milestone 6.
+
+Corrective-pass validation recorded on 2026-07-17:
+
+- `git diff --check`: passed.
+- `npm run typecheck`: passed; Wrangler-generated bindings remain current and all strict TypeScript projects compile.
+- `npm run lint`: passed with zero warnings.
+- `npm run format:check`: passed.
+- `npm test`: 22 files passed, 273 tests passed (209 Worker/domain tests and 64 client tests), preserving the complete 269-test Milestone 5 baseline and adding four focused regressions.
+- `npm run build`: passed for Worker and client production environments.
+- `npm run check`: passed, including its repeated typecheck, lint, format, 273-test, and production-build stages.
+- `npx wrangler check startup`: passed with local Wrangler 4.111.0; the generated 610-byte profile contained three nodes, three samples, and three time deltas and was removed after inspection.
+- `npm audit`: passed with 0 vulnerabilities.
+- Expected missing-local-secret warnings remain because no real secrets were generated, written, uploaded, or configured.
+- The guest-offline lobby behavior was not changed. The client session/bootstrap lifecycle was not redesigned; the existing hook only gained the transport's separate reconciliation state for mutation locking.
+- `SPEC.md`, dependency manifests, accepted engine/domain/persistence/authentication/admission/presence/liveness behavior, and Milestone 6 scope were not changed.
+- No commit, push, deployment, secret operation, or remote-resource operation was performed.
 
 ## Milestone 6 — Main board and sidebar interface
 

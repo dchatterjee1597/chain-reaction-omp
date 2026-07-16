@@ -1,0 +1,241 @@
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { getSession } from "../../src/client/api/client";
+import { useSession } from "../../src/client/hooks/use-session";
+import {
+  PROTOCOL_VERSION,
+  type FullSnapshot,
+  type ServerEvent,
+} from "../../src/shared/protocol";
+import { createAdminSession } from "./fixtures";
+
+vi.mock("../../src/client/api/client", () => ({
+  getSession: vi.fn(),
+}));
+
+class HookWebSocket extends EventTarget {
+  static readonly instances: HookWebSocket[] = [];
+  readyState = 0;
+  readonly sent: string[] = [];
+
+  constructor(readonly url: string) {
+    super();
+    HookWebSocket.instances.push(this);
+  }
+
+  open(): void {
+    this.readyState = 1;
+    this.dispatchEvent(new Event("open"));
+  }
+
+  receive(event: ServerEvent): void {
+    this.dispatchEvent(
+      new MessageEvent("message", { data: JSON.stringify(event) }),
+    );
+  }
+
+  send(value: string): void {
+    this.sent.push(value);
+  }
+
+  close(): void {
+    if (this.readyState === 3) {
+      return;
+    }
+    this.readyState = 3;
+    this.dispatchEvent(new CloseEvent("close"));
+  }
+}
+
+function adminFullSnapshot(roomRevision: number): FullSnapshot {
+  const session = createAdminSession({
+    ...createAdminSession().lobby,
+    roomRevision,
+  });
+  return {
+    category: "ADMIN",
+    participant: session.participant,
+    lobby: session.lobby,
+    pendingAdmissions: [],
+    match: null,
+  };
+}
+
+function fullSnapshotEvent(
+  snapshot: FullSnapshot,
+  roomRevision: number,
+): ServerEvent {
+  return {
+    protocolVersion: PROTOCOL_VERSION,
+    type: "FULL_SNAPSHOT",
+    roomRevision,
+    matchId: null,
+    payload: { snapshot },
+  };
+}
+
+async function flushSessionLoad(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  HookWebSocket.instances.length = 0;
+  vi.stubGlobal("WebSocket", HookWebSocket);
+  vi.mocked(getSession).mockReset();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("synchronized session store", () => {
+  it("stops bootstrap polling after a healthy FULL_SNAPSHOT", async () => {
+    vi.mocked(getSession).mockResolvedValue(createAdminSession());
+    const { result, unmount } = renderHook(() => useSession());
+    await flushSessionLoad();
+    expect(HookWebSocket.instances).toHaveLength(1);
+    const socket = HookWebSocket.instances[0];
+    act(() => {
+      socket?.open();
+      socket?.receive(fullSnapshotEvent(adminFullSnapshot(14), 14));
+    });
+    expect(result.current.connectionState).toBe("CONNECTED");
+    expect(result.current.session).toMatchObject({
+      category: "ADMIN",
+      roomRevision: 14,
+      pendingAdmissions: [],
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(getSession).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it("does not resume polling while the socket reconnects and disables mutations", async () => {
+    vi.mocked(getSession).mockResolvedValue(createAdminSession());
+    const { result, unmount } = renderHook(() => useSession());
+    await flushSessionLoad();
+    const socket = HookWebSocket.instances[0];
+    act(() => {
+      socket?.open();
+      socket?.receive(fullSnapshotEvent(adminFullSnapshot(9), 9));
+      socket?.close();
+    });
+    expect(result.current.connectionState).toBe("RECONNECTING");
+    expect(result.current.mutableControlsDisabled).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(getSession).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(
+      HookWebSocket.instances.every(({ readyState }) => readyState === 3),
+    ).toBe(true);
+  });
+
+  it("keeps rendered state but disables mutations during revision reconciliation", async () => {
+    vi.mocked(getSession).mockResolvedValue(createAdminSession());
+    const { result, unmount } = renderHook(() => useSession());
+    await flushSessionLoad();
+    const socket = HookWebSocket.instances[0];
+    act(() => {
+      socket?.open();
+      socket?.receive(fullSnapshotEvent(adminFullSnapshot(9), 9));
+    });
+    expect(result.current.mutableControlsDisabled).toBe(false);
+
+    act(() => {
+      socket?.receive({
+        protocolVersion: PROTOCOL_VERSION,
+        type: "HOST_PRESENCE_CHANGED",
+        roomRevision: 11,
+        matchId: null,
+        payload: { connected: true },
+      });
+      socket?.receive({
+        protocolVersion: PROTOCOL_VERSION,
+        type: "HOST_PRESENCE_CHANGED",
+        roomRevision: 12,
+        matchId: null,
+        payload: { connected: true },
+      });
+    });
+    expect(result.current).toMatchObject({
+      connectionState: "CONNECTED",
+      synchronizationState: "RECOVERING_GAP",
+      mutableControlsDisabled: true,
+      session: { category: "ADMIN", roomRevision: 9 },
+    });
+    expect(
+      (socket?.sent ?? [])
+        .map((value) => JSON.parse(value) as { type: string })
+        .filter(({ type }) => type === "REQUEST_FULL_SNAPSHOT"),
+    ).toHaveLength(1);
+
+    act(() => {
+      socket?.receive(fullSnapshotEvent(adminFullSnapshot(12), 12));
+    });
+    expect(result.current).toMatchObject({
+      connectionState: "CONNECTED",
+      synchronizationState: "SYNCHRONIZED",
+      mutableControlsDisabled: false,
+      session: { category: "ADMIN", roomRevision: 12 },
+    });
+    unmount();
+  });
+
+  it("routes realtime admission denial to the accepted denied view state", async () => {
+    vi.mocked(getSession).mockResolvedValue({
+      category: "PENDING_ADMISSION",
+      requestId: "pending-1",
+      proposedUsername: "Waiting Guest",
+      expiresAt: Date.now() + 60_000,
+    });
+    const { result, unmount } = renderHook(() => useSession());
+    await flushSessionLoad();
+    const socket = HookWebSocket.instances[0];
+    const pendingSnapshot: FullSnapshot = {
+      category: "PENDING_ADMISSION",
+      request: {
+        id: "pending-1",
+        proposedUsername: "Waiting Guest",
+        expiresAt: Date.now() + 60_000,
+        status: "PENDING",
+      },
+      hostAvailable: true,
+      admissionAvailable: true,
+      roomFull: false,
+      roomPhase: "LOBBY",
+    };
+    act(() => {
+      socket?.open();
+      socket?.receive(fullSnapshotEvent(pendingSnapshot, 2));
+      socket?.receive({
+        protocolVersion: PROTOCOL_VERSION,
+        type: "ADMISSION_DECIDED",
+        roomRevision: 3,
+        matchId: null,
+        payload: {
+          pendingAdmissionId: "pending-1",
+          decision: "DENIED",
+          retryAfterSeconds: 60,
+        },
+      });
+    });
+    expect(result.current.session).toEqual({
+      category: "DENIED_ADMISSION",
+      retryAfterSeconds: 60,
+    });
+    expect(result.current.connectionState).toBeNull();
+    expect(socket?.readyState).toBe(3);
+    unmount();
+  });
+});

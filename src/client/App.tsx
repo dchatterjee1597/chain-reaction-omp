@@ -1,5 +1,5 @@
 import { AdminDashboard, AdminLoginView } from "./admin/admin-view";
-import { StatusBanner } from "./components/status";
+import { RealtimeStatus, StatusBanner } from "./components/status";
 import { useSession } from "./hooks/use-session";
 import { GenericUnavailableInvitation, JoinView } from "./join/join-view";
 import { resolveAppRoute } from "./routing";
@@ -47,9 +47,17 @@ function AdminRoute() {
   }
   return (
     <>
+      <RealtimeStatus
+        state={state.connectionState}
+        onRetry={state.retryConnection}
+      />
       {state.refreshError ? <RefreshWarning onRetry={state.refresh} /> : null}
       {state.session.category === "ADMIN" ? (
-        <AdminDashboard session={state.session} onRefresh={state.refresh} />
+        <AdminDashboard
+          session={state.session}
+          onRefresh={state.refresh}
+          interactionDisabled={state.mutableControlsDisabled}
+        />
       ) : (
         <AdminLoginView onAuthenticated={state.refresh} />
       )}
@@ -67,8 +75,16 @@ function JoinRoute() {
   }
   return (
     <>
+      <RealtimeStatus
+        state={state.connectionState}
+        onRetry={state.retryConnection}
+      />
       {state.refreshError ? <RefreshWarning onRetry={state.refresh} /> : null}
-      <JoinView session={state.session} onRefresh={state.refresh} />
+      <JoinView
+        session={state.session}
+        onRefresh={state.refresh}
+        interactionDisabled={state.mutableControlsDisabled}
+      />
     </>
   );
 }

@@ -261,6 +261,18 @@ export class SecuritySqlRepository {
     return rows[0] === undefined ? null : parseSessionRow(rows[0]);
   }
 
+  getSessionById(sessionId: string): SecuritySession | null {
+    const rows = this.storage.sql
+      .exec<SessionRow>(
+        `SELECT ${sessionColumns()}
+         FROM security_sessions
+         WHERE session_id = ?`,
+        sessionId,
+      )
+      .toArray();
+    return rows[0] === undefined ? null : parseSessionRow(rows[0]);
+  }
+
   getSecurityActionResult(
     clientActionId: string,
   ): Extract<SecurityMutationResult, { status: "OK" }> | null {

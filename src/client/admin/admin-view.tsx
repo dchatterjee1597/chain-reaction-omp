@@ -109,10 +109,12 @@ export function AdminDashboard({
   session,
   onRefresh,
   preview = false,
+  interactionDisabled = false,
 }: Readonly<{
   session: Extract<SessionSummary, { category: "ADMIN" }>;
   onRefresh: () => void;
   preview?: boolean;
+  interactionDisabled?: boolean;
 }>) {
   const action = useActionRequest(onRefresh);
   const roomFull = session.lobby.roster.length >= 8;
@@ -137,7 +139,7 @@ export function AdminDashboard({
         <button
           className="button button--secondary"
           type="button"
-          disabled={action.pending || preview}
+          disabled={action.pending || preview || interactionDisabled}
           onClick={() => {
             action.run((clientActionId, signal) =>
               logoutAdministrator({ clientActionId }, signal),
@@ -167,7 +169,12 @@ export function AdminDashboard({
                     <button
                       className="button button--success"
                       type="button"
-                      disabled={action.pending || roomFull || preview}
+                      disabled={
+                        action.pending ||
+                        roomFull ||
+                        preview ||
+                        interactionDisabled
+                      }
                       title={roomFull ? "The approved room is full" : undefined}
                       onClick={() => {
                         action.run((clientActionId, signal) =>
@@ -184,7 +191,9 @@ export function AdminDashboard({
                     <button
                       className="button button--danger-quiet"
                       type="button"
-                      disabled={action.pending || preview}
+                      disabled={
+                        action.pending || preview || interactionDisabled
+                      }
                       onClick={() => {
                         action.run((clientActionId, signal) =>
                           denyAdmission(pending.id, { clientActionId }, signal),
@@ -221,6 +230,7 @@ export function AdminDashboard({
         administratorView
         onRefresh={onRefresh}
         preview={preview}
+        interactionDisabled={interactionDisabled}
       />
       <AppFooter />
     </PageLayout>
