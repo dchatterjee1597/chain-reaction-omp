@@ -20,6 +20,9 @@ coverage/
 secrets.json
 secrets.*.json
 .secrets*
+*.credentials
+credentials.generated*
+secrets.generated*
 
 # Sensitive diagnostic exports
 diagnostics/*.json

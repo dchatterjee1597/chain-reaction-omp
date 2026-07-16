@@ -1,0 +1,26 @@
+export const ROOM_MODEL_VERSION = 1;
+export const MAX_APPROVED_PARTICIPANTS = 8;
+export const MAX_PENDING_ADMISSIONS = 32;
+export const MIN_MATCH_PLAYERS = 2;
+export const MAX_MATCH_PLAYERS = 8;
+
+export const ADMIN_DISCONNECT_TIMEOUT_MS = 3 * 60 * 1_000;
+export const LOBBY_PARTICIPANT_RETENTION_MS = 10 * 60 * 1_000;
+export const PENDING_ADMISSION_RETENTION_MS = 10 * 60 * 1_000;
+
+export const RESOLUTION_BASE_PRESENTATION_MS = 250;
+export const RESOLUTION_WAVE_PRESENTATION_MS = 250;
+
+export const MAX_EXCEPTIONAL_DIAGNOSTICS = 20;
+export const MAX_PROCESSED_ACTIONS = 512;
+
+export const VERSION_ONE_PALETTE = Object.freeze([
+  "#FF5D73",
+  "#3B82F6",
+  "#22C55E",
+  "#FACC15",
+  "#A855F7",
+  "#22D3EE",
+  "#FB923C",
+  "#F472B6",
+] as const);

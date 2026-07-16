@@ -1,0 +1,22 @@
+* text=auto eol=lf
+
+# Common binary assets must never receive line-ending conversion.
+*.7z binary
+*.avif binary
+*.gif binary
+*.gz binary
+*.ico binary
+*.jpeg binary
+*.jpg binary
+*.mp3 binary
+*.mp4 binary
+*.otf binary
+*.pdf binary
+*.png binary
+*.ttf binary
+*.wasm binary
+*.webm binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.zip binary

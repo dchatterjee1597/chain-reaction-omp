@@ -1,6 +1,12 @@
 # Copy this file to .dev.vars for local development, replace every placeholder,
 # and never commit the resulting .dev.vars file.
 
-ADMIN_PASSWORD_HASH="<worker-compatible-password-hash>"
-SESSION_SIGNING_KEY="<at-least-32-random-bytes-encoded>"
-INVITE_TOKEN="<at-least-32-random-bytes-encoded>"
+# Generate these values locally with: npm run generate:secrets
+# ADMIN_PASSPHRASE is owner-held and must never be placed in this file or
+# uploaded with Wrangler. Save it privately in a password manager instead.
+# Version 1 SHA-256 record for the generated 32-byte administrator credential.
+ADMIN_PASSWORD_HASH="<sha256-token$1$base64url-encoded-32-byte-digest>"
+# Base64url-encoded random key containing at least 256 bits of entropy.
+SESSION_SIGNING_KEY="<base64url-encoded-256-bit-random-key>"
+# Long opaque invitation token containing at least 256 bits of entropy.
+INVITE_TOKEN="<base64url-encoded-256-bit-random-token>"

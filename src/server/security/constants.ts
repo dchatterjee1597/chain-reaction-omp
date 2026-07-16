@@ -1,0 +1,19 @@
+export const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1_000;
+export const GUEST_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
+export const INVITATION_SESSION_TTL_MS = 15 * 60 * 1_000;
+export const PENDING_ADMISSION_TTL_MS = 10 * 60 * 1_000;
+export const DENIED_STATUS_TTL_MS = 10 * 60 * 1_000;
+
+export const ADMIN_LOGIN_WINDOW_MS = 15 * 60 * 1_000;
+export const ADMIN_LOGIN_MAX_FAILURES = 5;
+export const ADMIN_LOGIN_BLOCK_MS = 15 * 60 * 1_000;
+
+export const ADMISSION_WINDOW_MS = 10 * 60 * 1_000;
+export const ADMISSION_MAX_SUBMISSIONS = 6;
+export const ADMISSION_BLOCK_MS = 10 * 60 * 1_000;
+export const DENIAL_RESUBMISSION_COOLDOWN_MS = 60 * 1_000;
+
+export const MAX_ACTIVE_ADMIN_SESSIONS = 8;
+export const MAX_ACTIVE_INVITATION_SESSIONS = 256;
+export const MAX_RETAINED_INACTIVE_SESSIONS = 256;
+export const MAX_RATE_LIMIT_RECORDS = 256;

@@ -20,5 +20,10 @@
     "noUncheckedSideEffectImports": true,
     "useUnknownInCatchVariables": true
   },
-  "include": ["worker-configuration.d.ts", "src/server", "src/shared"]
+  "include": [
+    "worker-configuration.d.ts",
+    "src/engine",
+    "src/server",
+    "src/shared"
+  ]
 }

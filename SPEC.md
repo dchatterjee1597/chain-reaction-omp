@@ -368,10 +368,13 @@ The following MUST be ignored by Git:
 
 The repository SHOULD contain a local script that:
 
+- Generates a cryptographically random 32-byte administrator passphrase, displays it as 43-character unpadded base64url user-held credential material, and instructs the owner to save it only in a password manager.
+- Produces `ADMIN_PASSWORD_HASH` as a versioned SHA-256 digest record for that generated administrator passphrase.
 - Generates a cryptographically random session-signing key.
 - Generates a cryptographically random invitation token.
-- Produces a secure administrator-password hash using a Worker-compatible password KDF.
-- Prints clear instructions without writing production values into tracked files.
+- Prints clear instructions without writing production values into tracked files, `.dev.vars`, or Cloudflare configuration.
+
+The generated administrator passphrase MUST NOT be uploaded through Wrangler, stored in `.dev.vars`, persisted by the application, or logged. Only its versioned digest record is supplied to the Worker as `ADMIN_PASSWORD_HASH`.
 
 The script MUST NOT silently deploy or upload secrets.
 
@@ -386,8 +389,9 @@ The administrator logs in at `/admin` with a passphrase.
 The server MUST:
 
 - Verify the passphrase against `ADMIN_PASSWORD_HASH`.
-- Use a secure, documented, Worker-compatible password-hashing or password-derivation method.
-- Compare credentials safely.
+- Accept only the generated 43-character unpadded base64url administrator credential representing 32 random bytes, not an arbitrary short or memorable password.
+- Compute its SHA-256 digest and verify the versioned `sha256-token$1$<base64url-encoded-32-byte-digest>` record stored in `ADMIN_PASSWORD_HASH`.
+- Compare the fixed-size credential digest safely with a timing-resistant byte comparison.
 - Rate-limit failed login attempts.
 - Return generic login failure messages.
 - Create an administrator session only after successful verification.

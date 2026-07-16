@@ -14,7 +14,7 @@ This plan tracks delivery against `SPEC.md` version 1.0.0. Milestones are sequen
 
 ## Milestone 0 — Repository and Cloudflare bootstrap
 
-Status: **complete; awaiting project-owner review**
+Status: **complete; accepted by project owner**
 
 - [x] Bootstrap React, TypeScript, and Vite in this existing directory using the official Cloudflare Vite integration.
 - [x] Configure one Worker to serve frontend assets and backend HTTP routes from the same origin.
@@ -45,7 +45,7 @@ Final validation:
 
 ## Milestone 1 — Pure deterministic game engine
 
-Status: **complete; awaiting project-owner review**
+Status: **complete; accepted by project owner**
 
 - [x] Re-read `SPEC.md` and `TASKS.md`, inspect `package.json` and `package-lock.json`, and confirm no Milestone 1 blocker.
 - [x] Replace every direct dependency declared as `"latest"` with its exact existing lockfile resolution without changing the dependency graph.
@@ -73,17 +73,79 @@ Final validation:
 
 ## Milestone 2 — Durable room state machine and persistence
 
-Status: **not started**
+Status: **complete; accepted by project owner**
 
-- Implement the authoritative room phases, revisions, participant/match persistence, action idempotency, alarms, diagnostics, and restart-safe state transitions in `GameRoom`.
-- Add state-machine and persistence reconstruction tests.
+- [x] Re-read `SPEC.md`, `TASKS.md`, applicable Cloudflare guidance, current official documentation, and the accepted Durable Object/engine implementation.
+- [x] Confirm no Milestone 2 blocker or specification contradiction and preserve the existing Wrangler `new_sqlite_classes` v1 migration.
+- [x] Add `.gitattributes` for LF-normalized repository text and common binary formats without mechanically rewriting unrelated files.
+- [x] Define runtime-validated authoritative participant, match, room, pending-resolution, deadline, command-result, and diagnostic models.
+- [x] Implement a platform-independent room domain with typed actor contexts, valid principal transitions, exact room revisions, and engine-backed moves.
+- [x] Implement atomic randomized match initialization with injectable entropy, secure production randomness, independent unbiased turn/colour shuffles, and the fixed palette.
+- [x] Implement stale scope rejection, pending resolution, completion, victory/technical outcomes, End Game, Return to Lobby, and readiness reset.
+- [x] Implement administrator holds, lobby disconnection retention, persisted deadlines, due-deadline processing, and idempotent stale-alarm handling.
+- [x] Implement durable bounded client-action idempotency and bounded exceptional diagnostics.
+- [x] Add application SQL schema version 2, atomic state persistence, runtime-validated reconstruction, and corruption quarantine without changing the Wrangler class migration.
+- [x] Keep WebSocket handles ephemeral and leave the Milestone 0 placeholder protocol unchanged.
+- [x] Add comprehensive room-domain, SQL persistence, eviction/reconstruction, idempotency, alarm, and corruption tests while preserving all 48 accepted tests.
+- [x] Run and pass type checking, linting, formatting verification, tests, build, and the aggregate check.
+- [x] Stop for project-owner review before Milestone 3.
+
+Final validation:
+
+- `npm run typecheck`: passed; generated Cloudflare binding types are current and every strict TypeScript project compiles.
+- `npm run lint`: passed with zero warnings.
+- `npm run format:check`: passed.
+- `npm test`: 9 files passed, 92 tests passed, including all 48 accepted engine/bootstrap regression tests and 44 Milestone 2 tests.
+- `npm run build`: passed for both Worker and client production environments.
+- `npm run check`: passed as the final aggregate gate.
+- Missing-local-secret warnings remain expected because Milestone 3 authentication and real secret creation have not begun.
+- No commit, push, deployment, production secret creation, remote resource operation, authentication, invitation exchange, guest session, admission UI, production WebSocket protocol, lobby/board UI, or animation work was performed.
 
 ## Milestone 3 — Authentication, invitation, admission, and reconnection
 
-Status: **not started**
+Status: **corrective pass complete; awaiting renewed project-owner review**
 
-- Implement administrator authentication, secure sessions/cookies, invitation exchange, admission approval/denial, username rules, capacity enforcement, rate limits, and same-browser identity restoration.
-- Add authentication, origin-validation, session, admission, and duplicate-tab tests.
+- [x] Re-read `SPEC.md`, `TASKS.md`, the accepted room/engine implementation, applicable Cloudflare skills, and current official Cloudflare Web Crypto, secrets, Durable Object SQLite, and Workers guidance.
+- [x] Confirm no Milestone 3 blocker or specification contradiction and preserve the accepted engine boundary and Wrangler Durable Object class migration.
+- [x] Add Worker-compatible password hashing, opaque signed credentials, centralized cookies, privacy-preserving identifiers, and the non-deploying local secret generator.
+- [x] Add application SQL schema version 3 with runtime-validated, bounded administrator/guest/invitation sessions and persisted rate-limit records.
+- [x] Extend the authoritative room domain with pending admission, acceptance, denial, expiry, guest removal, and authorized username-edit commands.
+- [x] Implement same-origin administrator login/logout, invitation exchange, sanitized session restoration, admission, roster-management, and username routes.
+- [x] Integrate session/admission expiry with the existing restart-safe one-alarm scheduler and preserve durable action idempotency.
+- [x] Add comprehensive security, HTTP, domain, persistence, reconstruction, cleanup, and no-raw-secret regression tests while preserving all 92 accepted tests.
+- [x] Run and pass all requested validation, inspect Wrangler startup output, remove its generated CPU profile if present, and record exact results.
+- [x] Stop for project-owner review before Milestone 4.
+- [x] Replace the CPU-heavy PBKDF2 login path with the reviewed generated 256-bit administrator credential and versioned SHA-256 digest format.
+- [x] Make session retention referentially safe with independent administrator, invitation, inactive-record, and pending-admission bounds.
+- [x] Split restrictive API headers from application-shell CSP and serve the exact generic unavailable-invitation shell without room disclosure.
+- [x] Add permanent credential, churn/restart, referential-integrity, queue-cap, and joining-page regression coverage.
+- [x] Run the complete corrective validation suite, remove any startup profile, and stop for renewed project-owner review.
+
+Final validation:
+
+- `npm run typecheck`: passed; Wrangler bindings are current and every strict TypeScript project compiles.
+- `npm run lint`: passed with zero warnings.
+- `npm run format:check`: passed.
+- `npm test`: 13 files passed, 152 tests passed, including all 92 accepted tests and 60 Milestone 3 tests.
+- `npm run build`: passed for both Worker and client production environments.
+- `npm run check`: passed as the final aggregate gate.
+- `npx wrangler check startup`: passed; Wrangler built and analyzed the Worker locally. The generated 411-byte `worker-startup.cpuprofile` contained only the local root/idle sample and was removed after inspection.
+- Expected missing-local-secret warnings remain because no real secrets were generated, written, uploaded, or configured.
+- No commit, push, deployment, remote resource creation, production secret operation, themed lobby work, production WebSocket protocol, presence/liveness work, board UI, or animation work was performed.
+
+Corrective-pass validation:
+
+- `git diff --check`: passed.
+- `npm run typecheck`: passed; generated Wrangler bindings remain current and all strict TypeScript projects compile.
+- `npm run lint`: passed with zero warnings.
+- `npm run format:check`: passed.
+- `npm test`: 13 files passed, 157 tests passed, including permanent 260-invitation pending/guest restoration, independent session-cap, pending-queue, credential-format, and joining-page CSP regressions.
+- `npm run build`: passed for Worker and client production environments; the built `_headers` contains the application CSP.
+- `npm run check`: passed as the final aggregate gate.
+- `npx wrangler check startup`: passed; the generated 610-byte local CPU profile contained root/idle plus one Worker sample and was removed after inspection.
+- `npm audit`: passed with 0 vulnerabilities.
+- Expected missing-local-secret warnings remain because no real secrets were generated, written, uploaded, or configured.
+- No commit, push, deployment, remote resource operation, or Milestone 4 work was performed.
 
 ## Milestone 4 — Join and ready-lobby interfaces
 

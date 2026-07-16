@@ -73,26 +73,30 @@ describe("Milestone 0 Worker", () => {
     webSocket.close(1000, "test complete");
   });
 
-  it("initializes the named GameRoom with SQL schema version 1", async () => {
+  it("migrates the named GameRoom through application SQL schema version 3", async () => {
     const room = env.GAME_ROOM.getByName(PRIMARY_ROOM_NAME);
 
     const response = await room.fetch("https://room.internal/");
     expect(response.status).toBe(426);
 
     await runInDurableObject(room, (_instance, state) => {
-      const migration = state.storage.sql
+      const migrations = state.storage.sql
         .exec<{ version: number }>(
           "SELECT version FROM _sql_schema_migrations ORDER BY version",
         )
-        .one();
+        .toArray();
       const metadata = state.storage.sql
         .exec<{ value: string }>(
           "SELECT value FROM room_metadata WHERE key = 'bootstrap_status'",
         )
         .one();
 
-      expect(migration.version).toBe(1);
-      expect(metadata.value).toBe("milestone-0");
+      expect(migrations).toEqual([
+        { version: 1 },
+        { version: 2 },
+        { version: 3 },
+      ]);
+      expect(metadata.value).toBe("milestone-3");
     });
   });
 });

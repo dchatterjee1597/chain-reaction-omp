@@ -1,30 +1,68 @@
 import { PRIMARY_ROOM_NAME } from "../shared/constants";
+import {
+  ADMIN_COOKIE_NAME,
+  ADMIN_SESSION_MAX_AGE_SECONDS,
+  GUEST_COOKIE_NAME,
+  GUEST_SESSION_MAX_AGE_SECONDS,
+  INVITATION_COOKIE_NAME,
+  INVITATION_SESSION_MAX_AGE_SECONDS,
+  parseCookies,
+  serializeExpiredCookie,
+  serializeSecureCookie,
+} from "./security/cookies";
+import {
+  createSignedCredential,
+  derivePrivacyKey,
+  safelyEqualSecret,
+  verifySignedCredential,
+} from "./security/credentials";
+import { verifyPasswordHash } from "./security/password";
+import {
+  apiError,
+  isExactObject,
+  jsonResponse,
+  readBoundedJson,
+  secureAssetResponse,
+  validateSameOrigin,
+} from "./http";
+import type { SecurityMutationResult } from "./security/rpc";
 
 export { GameRoom } from "./game-room";
 
-const API_HEADERS = {
-  "Cache-Control": "no-store",
-  "Referrer-Policy": "no-referrer",
-  "X-Content-Type-Options": "nosniff",
-} as const;
+type RoomStub = ReturnType<Env["GAME_ROOM"]["getByName"]>;
 
-function apiError(status: number, error: string): Response {
-  return Response.json({ error }, { status, headers: API_HEADERS });
+type RequestVerifiers = Readonly<{
+  adminVerifier: string | null;
+  guestVerifier: string | null;
+  invitationVerifier: string | null;
+}>;
+
+function roomStub(env: Env): RoomStub {
+  return env.GAME_ROOM.getByName(PRIMARY_ROOM_NAME);
+}
+
+function decodeOpaqueRouteSegment(value: string): string | null {
+  try {
+    const decoded = decodeURIComponent(value);
+    return decoded.length >= 1 &&
+      decoded.length <= 128 &&
+      !decoded.includes("/")
+      ? decoded
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 function healthResponse(request: Request): Response {
   if (request.method !== "GET") {
     return apiError(405, "Method not allowed");
   }
-
-  return Response.json(
-    {
-      status: "ok",
-      service: "chain-reaction-omp",
-      milestone: 0,
-    },
-    { headers: API_HEADERS },
-  );
+  return jsonResponse({
+    status: "ok",
+    service: "chain-reaction-omp",
+    milestone: 0,
+  });
 }
 
 async function webSocketResponse(
@@ -37,39 +75,533 @@ async function webSocketResponse(
   ) {
     return apiError(426, "WebSocket upgrade required");
   }
-
-  const url = new URL(request.url);
-  const origin = request.headers.get("Origin");
-
-  if (origin === null || origin !== url.origin) {
-    return apiError(403, "Origin not allowed");
+  const originError = validateSameOrigin(request);
+  if (originError !== null) {
+    return originError;
   }
+  return roomStub(env).fetch(request);
+}
 
-  const room = env.GAME_ROOM.getByName(PRIMARY_ROOM_NAME);
-  return room.fetch(request);
+async function requestVerifiers(
+  request: Request,
+  env: Env,
+): Promise<RequestVerifiers> {
+  const cookies = parseCookies(request.headers.get("Cookie"));
+  if (cookies === null) {
+    return {
+      adminVerifier: null,
+      guestVerifier: null,
+      invitationVerifier: null,
+    };
+  }
+  const [adminVerifier, guestVerifier, invitationVerifier] = await Promise.all([
+    verifyCookie(cookies.get(ADMIN_COOKIE_NAME), "ADMIN", env),
+    verifyCookie(cookies.get(GUEST_COOKIE_NAME), "GUEST", env),
+    verifyCookie(cookies.get(INVITATION_COOKIE_NAME), "INVITATION", env),
+  ]);
+  return { adminVerifier, guestVerifier, invitationVerifier };
+}
+
+async function verifyCookie(
+  credential: string | undefined,
+  kind: "ADMIN" | "GUEST" | "INVITATION",
+  env: Env,
+): Promise<string | null> {
+  return credential === undefined
+    ? null
+    : verifySignedCredential(credential, kind, env.SESSION_SIGNING_KEY);
+}
+
+async function privacyKey(request: Request, env: Env): Promise<string | null> {
+  return derivePrivacyKey(
+    request.headers.get("CF-Connecting-IP"),
+    env.SESSION_SIGNING_KEY,
+  );
+}
+
+function mutationResponse(result: SecurityMutationResult): Response {
+  if (result.status === "TECHNICAL_UNAVAILABLE") {
+    return apiError(503, "Service temporarily unavailable");
+  }
+  if (result.status === "OK") {
+    return jsonResponse({
+      status: "ok",
+      roomRevision: result.roomRevision,
+      participantId: result.participantId,
+      pendingAdmissionId: result.pendingAdmissionId,
+      revokedParticipantId: result.revokedParticipantId,
+      replayed: result.replayed,
+    });
+  }
+  if (result.code === "UNAUTHENTICATED" || result.code === "ADMIN_REQUIRED") {
+    return apiError(401, "Authentication required");
+  }
+  if (
+    result.code === "RATE_LIMITED" ||
+    result.code === "RESUBMISSION_COOLDOWN"
+  ) {
+    return apiError(429, "Request unavailable", {
+      "Retry-After": String(Math.max(1, result.retryAfterSeconds)),
+    });
+  }
+  if (result.code === "INVALID_REQUEST" || result.code === "INVALID_USERNAME") {
+    return apiError(400, "Invalid request");
+  }
+  if (
+    result.code === "PARTICIPANT_NOT_FOUND" ||
+    result.code === "PENDING_ADMISSION_NOT_FOUND"
+  ) {
+    return apiError(404, "Resource not found");
+  }
+  return apiError(409, "Request conflicts with current room state");
+}
+
+async function requireJsonMutation(
+  request: Request,
+): Promise<Readonly<{ value: unknown }> | Response> {
+  const originError = validateSameOrigin(request);
+  if (originError !== null) {
+    return originError;
+  }
+  const body = await readBoundedJson(request);
+  return body.status === "OK" ? { value: body.value } : body.response;
+}
+
+async function adminLogin(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") {
+    return apiError(405, "Method not allowed");
+  }
+  const parsed = await requireJsonMutation(request);
+  if (parsed instanceof Response) {
+    return parsed;
+  }
+  if (
+    !isExactObject(parsed.value, ["passphrase"]) ||
+    typeof parsed.value.passphrase !== "string"
+  ) {
+    return apiError(400, "Invalid request");
+  }
+  const requestPrivacyKey = await privacyKey(request, env);
+  if (requestPrivacyKey === null) {
+    return apiError(503, "Authentication unavailable");
+  }
+  const room = roomStub(env);
+  const rate = await room.getAdminLoginRateLimit(requestPrivacyKey);
+  if (rate.status === "TECHNICAL_UNAVAILABLE") {
+    return apiError(503, "Authentication unavailable");
+  }
+  if (!rate.allowed) {
+    return apiError(429, "Authentication failed", {
+      "Retry-After": String(Math.max(1, rate.retryAfterSeconds)),
+    });
+  }
+  let verified: boolean;
+  try {
+    verified = await verifyPasswordHash(
+      parsed.value.passphrase,
+      env.ADMIN_PASSWORD_HASH,
+    );
+  } catch {
+    verified = false;
+  }
+  if (!verified) {
+    const failure = await room.recordAdminLoginFailure({
+      clientActionId: crypto.randomUUID(),
+      privacyKey: requestPrivacyKey,
+    });
+    const headers =
+      failure.status === "OK" && !failure.allowed
+        ? { "Retry-After": String(Math.max(1, failure.retryAfterSeconds)) }
+        : undefined;
+    return apiError(
+      failure.status === "OK" && !failure.allowed ? 429 : 401,
+      "Authentication failed",
+      headers,
+    );
+  }
+  const credential = await createSignedCredential(
+    "ADMIN",
+    env.SESSION_SIGNING_KEY,
+  );
+  if (credential === null) {
+    return apiError(503, "Authentication unavailable");
+  }
+  const result = await room.createAdministratorSession({
+    clientActionId: crypto.randomUUID(),
+    credentialVerifier: credential.verifier,
+    privacyKey: requestPrivacyKey,
+  });
+  if (result.status !== "OK") {
+    return mutationResponse(result);
+  }
+  return jsonResponse(
+    { status: "ok", role: "ADMIN", roomRevision: result.roomRevision },
+    200,
+    {
+      "Set-Cookie": serializeSecureCookie(
+        ADMIN_COOKIE_NAME,
+        credential.credential,
+        ADMIN_SESSION_MAX_AGE_SECONDS,
+      ),
+    },
+  );
+}
+
+async function adminLogout(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") {
+    return apiError(405, "Method not allowed");
+  }
+  const parsed = await requireJsonMutation(request);
+  if (parsed instanceof Response) {
+    return parsed;
+  }
+  if (
+    !isExactObject(parsed.value, ["clientActionId"]) ||
+    typeof parsed.value.clientActionId !== "string"
+  ) {
+    return apiError(400, "Invalid request");
+  }
+  const { adminVerifier } = await requestVerifiers(request, env);
+  if (adminVerifier === null) {
+    return apiError(401, "Authentication required", {
+      "Set-Cookie": serializeExpiredCookie(ADMIN_COOKIE_NAME),
+    });
+  }
+  const result = await roomStub(env).logoutAdministrator({
+    clientActionId: parsed.value.clientActionId,
+    adminVerifier,
+  });
+  const response = mutationResponse(result);
+  const headers = new Headers(response.headers);
+  headers.set("Set-Cookie", serializeExpiredCookie(ADMIN_COOKIE_NAME));
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+async function invitationExchange(
+  request: Request,
+  env: Env,
+  encodedToken: string,
+): Promise<Response> {
+  if (request.method !== "GET") {
+    return apiError(405, "Method not allowed");
+  }
+  let token: string;
+  try {
+    token = decodeURIComponent(encodedToken);
+  } catch {
+    token = "";
+  }
+  const valid =
+    token.length <= 512 &&
+    env.INVITE_TOKEN.length >= 32 &&
+    (await safelyEqualSecret(token, env.INVITE_TOKEN));
+  if (!valid) {
+    return new Response(null, {
+      status: 303,
+      headers: {
+        "Cache-Control": "no-store",
+        Location: "/join?state=unavailable",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
+  }
+  const credential = await createSignedCredential(
+    "INVITATION",
+    env.SESSION_SIGNING_KEY,
+  );
+  if (credential === null) {
+    return new Response(null, {
+      status: 303,
+      headers: {
+        "Cache-Control": "no-store",
+        Location: "/join?state=unavailable",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
+  }
+  const result = await roomStub(env).createInvitationSession({
+    clientActionId: crypto.randomUUID(),
+    credentialVerifier: credential.verifier,
+  });
+  if (result.status !== "OK") {
+    return new Response(null, {
+      status: 303,
+      headers: {
+        "Cache-Control": "no-store",
+        Location: "/join?state=unavailable",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
+  }
+  return new Response(null, {
+    status: 303,
+    headers: {
+      "Cache-Control": "no-store",
+      Location: "/join",
+      "Referrer-Policy": "no-referrer",
+      "Set-Cookie": serializeSecureCookie(
+        INVITATION_COOKIE_NAME,
+        credential.credential,
+        INVITATION_SESSION_MAX_AGE_SECONDS,
+      ),
+    },
+  });
+}
+
+async function cleanJoin(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "GET") {
+    return apiError(405, "Method not allowed");
+  }
+  if (new URL(request.url).search === "?state=unavailable") {
+    return secureAssetResponse(await env.ASSETS.fetch(request));
+  }
+  const verifiers = await requestVerifiers(request, env);
+  const summary = await roomStub(env).getSessionSummary(verifiers);
+  if (
+    "status" in summary ||
+    summary.category === "UNAUTHENTICATED" ||
+    summary.category === "ADMIN"
+  ) {
+    return apiError(404, "Invitation unavailable");
+  }
+  return secureAssetResponse(await env.ASSETS.fetch(request));
+}
+
+async function sessionApi(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "GET") {
+    return apiError(405, "Method not allowed");
+  }
+  const summary = await roomStub(env).getSessionSummary(
+    await requestVerifiers(request, env),
+  );
+  return "status" in summary
+    ? apiError(503, "Service temporarily unavailable")
+    : jsonResponse(summary);
+}
+
+async function submitAdmission(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") {
+    return apiError(405, "Method not allowed");
+  }
+  const parsed = await requireJsonMutation(request);
+  if (parsed instanceof Response) {
+    return parsed;
+  }
+  if (
+    !isExactObject(parsed.value, ["clientActionId", "username"]) ||
+    typeof parsed.value.clientActionId !== "string" ||
+    typeof parsed.value.username !== "string"
+  ) {
+    return apiError(400, "Invalid request");
+  }
+  const [verifiers, requestPrivacyKey, newCredential] = await Promise.all([
+    requestVerifiers(request, env),
+    privacyKey(request, env),
+    createSignedCredential("GUEST", env.SESSION_SIGNING_KEY),
+  ]);
+  if (requestPrivacyKey === null || newCredential === null) {
+    return apiError(503, "Admission unavailable");
+  }
+  const result = await roomStub(env).submitAdmission({
+    clientActionId: parsed.value.clientActionId,
+    username: parsed.value.username,
+    privacyKey: requestPrivacyKey,
+    invitationVerifier: verifiers.invitationVerifier,
+    guestVerifier: verifiers.guestVerifier,
+    newGuestVerifier: newCredential.verifier,
+  });
+  if (result.status !== "OK") {
+    return mutationResponse(result);
+  }
+  const headers: Record<string, string> = {};
+  if (result.sessionDisposition === "NEW_PENDING") {
+    headers["Set-Cookie"] = serializeSecureCookie(
+      GUEST_COOKIE_NAME,
+      newCredential.credential,
+      GUEST_SESSION_MAX_AGE_SECONDS,
+    );
+  }
+  return jsonResponse(
+    {
+      status:
+        result.sessionDisposition === "EXISTING_GUEST" ? "APPROVED" : "PENDING",
+      roomRevision: result.roomRevision,
+      pendingAdmissionId: result.pendingAdmissionId,
+      participantId: result.participantId,
+    },
+    result.sessionDisposition === "NEW_PENDING" ? 202 : 200,
+    headers,
+  );
+}
+
+async function adminAdmissionAction(
+  request: Request,
+  env: Env,
+  pendingAdmissionId: string,
+  action: "accept" | "deny",
+): Promise<Response> {
+  if (request.method !== "POST") {
+    return apiError(405, "Method not allowed");
+  }
+  const parsed = await requireJsonMutation(request);
+  if (parsed instanceof Response) {
+    return parsed;
+  }
+  if (
+    !isExactObject(parsed.value, ["clientActionId"]) ||
+    typeof parsed.value.clientActionId !== "string"
+  ) {
+    return apiError(400, "Invalid request");
+  }
+  const { adminVerifier } = await requestVerifiers(request, env);
+  if (adminVerifier === null) {
+    return apiError(401, "Authentication required");
+  }
+  const input = {
+    clientActionId: parsed.value.clientActionId,
+    adminVerifier,
+    pendingAdmissionId,
+  };
+  const result =
+    action === "accept"
+      ? await roomStub(env).acceptAdmission(input)
+      : await roomStub(env).denyAdmission(input);
+  return mutationResponse(result);
+}
+
+async function removeParticipant(
+  request: Request,
+  env: Env,
+  participantId: string,
+): Promise<Response> {
+  if (request.method !== "POST") {
+    return apiError(405, "Method not allowed");
+  }
+  const parsed = await requireJsonMutation(request);
+  if (parsed instanceof Response) {
+    return parsed;
+  }
+  if (
+    !isExactObject(parsed.value, ["clientActionId"]) ||
+    typeof parsed.value.clientActionId !== "string"
+  ) {
+    return apiError(400, "Invalid request");
+  }
+  const { adminVerifier } = await requestVerifiers(request, env);
+  if (adminVerifier === null) {
+    return apiError(401, "Authentication required");
+  }
+  return mutationResponse(
+    await roomStub(env).removeApprovedGuest({
+      clientActionId: parsed.value.clientActionId,
+      adminVerifier,
+      participantId,
+    }),
+  );
+}
+
+async function editUsername(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") {
+    return apiError(405, "Method not allowed");
+  }
+  const parsed = await requireJsonMutation(request);
+  if (parsed instanceof Response) {
+    return parsed;
+  }
+  if (
+    !isExactObject(parsed.value, ["clientActionId", "username"]) ||
+    typeof parsed.value.clientActionId !== "string" ||
+    typeof parsed.value.username !== "string"
+  ) {
+    return apiError(400, "Invalid request");
+  }
+  const verifiers = await requestVerifiers(request, env);
+  return mutationResponse(
+    await roomStub(env).editOwnUsername({
+      clientActionId: parsed.value.clientActionId,
+      adminVerifier: verifiers.adminVerifier,
+      guestVerifier: verifiers.guestVerifier,
+      username: parsed.value.username,
+    }),
+  );
 }
 
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
-
     try {
       if (url.pathname === "/api/health") {
         return healthResponse(request);
       }
-
       if (url.pathname === "/api/ws") {
         return await webSocketResponse(request, env);
       }
+      if (url.pathname === "/api/admin/login") {
+        return await adminLogin(request, env);
+      }
+      if (url.pathname === "/api/admin/logout") {
+        return await adminLogout(request, env);
+      }
+      if (url.pathname === "/api/session") {
+        return await sessionApi(request, env);
+      }
+      if (url.pathname === "/api/admissions") {
+        return await submitAdmission(request, env);
+      }
+      if (url.pathname === "/api/participants/me/username") {
+        return await editUsername(request, env);
+      }
 
+      const admissionAction =
+        /^\/api\/admin\/admissions\/([^/]+)\/(accept|deny)$/u.exec(
+          url.pathname,
+        );
+      if (admissionAction !== null) {
+        const pendingAdmissionId = decodeOpaqueRouteSegment(
+          admissionAction[1] ?? "",
+        );
+        if (pendingAdmissionId === null) {
+          return apiError(404, "Resource not found");
+        }
+        return await adminAdmissionAction(
+          request,
+          env,
+          pendingAdmissionId,
+          admissionAction[2] === "accept" ? "accept" : "deny",
+        );
+      }
+      const participantRemoval =
+        /^\/api\/admin\/participants\/([^/]+)\/remove$/u.exec(url.pathname);
+      if (participantRemoval !== null) {
+        const participantId = decodeOpaqueRouteSegment(
+          participantRemoval[1] ?? "",
+        );
+        if (participantId === null) {
+          return apiError(404, "Resource not found");
+        }
+        return await removeParticipant(request, env, participantId);
+      }
+      const invitation = /^\/join\/([^/]+)$/u.exec(url.pathname);
+      if (invitation !== null) {
+        return await invitationExchange(request, env, invitation[1] ?? "");
+      }
+      if (url.pathname === "/join") {
+        return await cleanJoin(request, env);
+      }
       return apiError(404, "API route not found");
     } catch (error) {
       console.error(
         JSON.stringify({
           event: "unhandled_api_error",
           method: request.method,
-          path: url.pathname,
-          error: error instanceof Error ? error.message : String(error),
+          route: url.pathname.startsWith("/join/")
+            ? "/join/:credential"
+            : url.pathname,
+          errorType: error instanceof Error ? error.name : typeof error,
         }),
       );
       return apiError(500, "Internal server error");
