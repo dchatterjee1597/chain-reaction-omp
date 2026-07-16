@@ -1,11 +1,34 @@
-import type { Participant, PendingAdmission, RoomPhase } from "../room/types";
+import type {
+  Participant,
+  PendingAdmission,
+  RoomPhase,
+  RoomState,
+} from "../room/types";
 
 export type PublicParticipant = Readonly<{
   id: string;
   username: string;
   isAdmin: boolean;
+  connected: boolean;
   lobbyRole: "PLAYING" | "SPECTATING";
   ready: boolean;
+}>;
+
+export type LobbyPrerequisites = Readonly<{
+  adminConnectedAndReady: boolean;
+  playingParticipantCountValid: boolean;
+  usernamesUnique: boolean;
+  allPlayingParticipantsReady: boolean;
+  allSatisfied: boolean;
+}>;
+
+export type LobbySnapshot = Readonly<{
+  phase: RoomPhase;
+  roomRevision: number;
+  currentParticipantId: string;
+  adminConnected: boolean;
+  roster: readonly PublicParticipant[];
+  prerequisites: LobbyPrerequisites;
 }>;
 
 export type SessionSummary =
@@ -31,6 +54,7 @@ export type SessionSummary =
       participant: PublicParticipant;
       phase: RoomPhase;
       roomRevision: number;
+      lobby: LobbySnapshot;
     }>
   | Readonly<{
       category: "ADMIN";
@@ -38,6 +62,7 @@ export type SessionSummary =
       phase: RoomPhase;
       roomRevision: number;
       roster: readonly PublicParticipant[];
+      lobby: LobbySnapshot;
       pendingAdmissions: readonly Pick<
         PendingAdmission,
         "id" | "proposedUsername" | "requestedAt" | "expiresAt"
@@ -54,7 +79,13 @@ export type SecurityMutationResult =
       expiresAt: number | null;
       replayed: boolean;
       sessionDisposition:
-        "EXISTING_GUEST" | "EXISTING_PENDING" | "NEW_PENDING" | null;
+        | "EXISTING_GUEST"
+        | "EXISTING_PENDING"
+        | "NEW_PENDING"
+        | "RECOVERED_GUEST"
+        | "RECOVERED_PENDING"
+        | "RECOVERED_DENIED"
+        | null;
     }>
   | Readonly<{
       status: "REJECTED";
@@ -89,8 +120,51 @@ export function toPublicParticipant(
     id: participant.id,
     username: participant.username,
     isAdmin: participant.isAdmin,
+    connected: participant.connected,
     lobbyRole: participant.lobbyRole,
     ready: participant.ready,
+  };
+}
+
+export function toLobbySnapshot(
+  room: RoomState,
+  currentParticipantId: string,
+): LobbySnapshot {
+  const admin = room.participants.find((participant) => participant.isAdmin);
+  const playingParticipants = room.participants.filter(
+    (participant) => participant.lobbyRole === "PLAYING",
+  );
+  const adminConnectedAndReady =
+    room.adminConnected &&
+    admin?.connected === true &&
+    admin.lobbyRole === "PLAYING" &&
+    admin.ready;
+  const playingParticipantCountValid =
+    playingParticipants.length >= 2 && playingParticipants.length <= 8;
+  const usernamesUnique =
+    new Set(room.participants.map((participant) => participant.usernameKey))
+      .size === room.participants.length;
+  const allPlayingParticipantsReady = playingParticipants.every(
+    (participant) => participant.ready,
+  );
+
+  return {
+    phase: room.phase,
+    roomRevision: room.roomRevision,
+    currentParticipantId,
+    adminConnected: room.adminConnected,
+    roster: room.participants.map(toPublicParticipant),
+    prerequisites: {
+      adminConnectedAndReady,
+      playingParticipantCountValid,
+      usernamesUnique,
+      allPlayingParticipantsReady,
+      allSatisfied:
+        adminConnectedAndReady &&
+        playingParticipantCountValid &&
+        usernamesUnique &&
+        allPlayingParticipantsReady,
+    },
   };
 }
 
@@ -125,7 +199,10 @@ export function parseStoredSecurityMutationResult(
       value.sessionDisposition === null ||
       value.sessionDisposition === "EXISTING_GUEST" ||
       value.sessionDisposition === "EXISTING_PENDING" ||
-      value.sessionDisposition === "NEW_PENDING"
+      value.sessionDisposition === "NEW_PENDING" ||
+      value.sessionDisposition === "RECOVERED_GUEST" ||
+      value.sessionDisposition === "RECOVERED_PENDING" ||
+      value.sessionDisposition === "RECOVERED_DENIED"
     )
   ) {
     return null;

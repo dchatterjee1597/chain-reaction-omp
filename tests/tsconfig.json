@@ -5,9 +5,10 @@
     "types": ["@cloudflare/vitest-pool-workers/types"]
   },
   "include": [
-    "./**/*.ts",
+    "./env.d.ts",
+    "./engine/**/*.ts",
+    "./server/**/*.ts",
     "../worker-configuration.d.ts",
-    "../src/client/routing.ts",
     "../src/engine/**/*.ts",
     "../src/server/**/*.ts",
     "../src/shared/**/*.ts"

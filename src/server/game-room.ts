@@ -46,7 +46,7 @@ import type {
   SecurityMutationResult,
   SessionSummary,
 } from "./security/rpc";
-import { toPublicParticipant } from "./security/rpc";
+import { toLobbySnapshot, toPublicParticipant } from "./security/rpc";
 import type { SecuritySession } from "./security/types";
 
 const UNAVAILABLE_RESULT_KEY = "milestone-2:unavailable-result";
@@ -103,6 +103,32 @@ type UsernameEditInput = Readonly<{
   guestVerifier: string | null;
   username: string;
 }>;
+
+type LobbyRoleInput = Readonly<{
+  clientActionId: string;
+  adminVerifier: string | null;
+  guestVerifier: string | null;
+  lobbyRole: "PLAYING" | "SPECTATING";
+}>;
+
+type ReadyInput = Readonly<{
+  clientActionId: string;
+  adminVerifier: string | null;
+  guestVerifier: string | null;
+  ready: boolean;
+}>;
+
+type AdminStartGameInput = Readonly<{
+  clientActionId: string;
+  adminVerifier: string;
+}>;
+
+type ActiveParticipantSession = SecuritySession &
+  Readonly<{
+    kind: "ADMIN" | "GUEST";
+    status: "ACTIVE";
+    participantId: string;
+  }>;
 
 const PLACEHOLDER_EVENT = JSON.stringify({
   type: "MILESTONE_0_PLACEHOLDER",
@@ -248,6 +274,56 @@ function parseUsernameEditInput(value: unknown): UsernameEditInput | null {
     adminVerifier: value.adminVerifier,
     guestVerifier: value.guestVerifier,
     username: value.username,
+  };
+}
+
+function parseLobbyRoleInput(value: unknown): LobbyRoleInput | null {
+  if (
+    !isRecord(value) ||
+    !isOpaqueId(value.clientActionId) ||
+    !nullableVerifier(value.adminVerifier) ||
+    !nullableVerifier(value.guestVerifier) ||
+    !(value.lobbyRole === "PLAYING" || value.lobbyRole === "SPECTATING")
+  ) {
+    return null;
+  }
+  return {
+    clientActionId: value.clientActionId,
+    adminVerifier: value.adminVerifier,
+    guestVerifier: value.guestVerifier,
+    lobbyRole: value.lobbyRole,
+  };
+}
+
+function parseReadyInput(value: unknown): ReadyInput | null {
+  if (
+    !isRecord(value) ||
+    !isOpaqueId(value.clientActionId) ||
+    !nullableVerifier(value.adminVerifier) ||
+    !nullableVerifier(value.guestVerifier) ||
+    typeof value.ready !== "boolean"
+  ) {
+    return null;
+  }
+  return {
+    clientActionId: value.clientActionId,
+    adminVerifier: value.adminVerifier,
+    guestVerifier: value.guestVerifier,
+    ready: value.ready,
+  };
+}
+
+function parseAdminStartGameInput(value: unknown): AdminStartGameInput | null {
+  if (
+    !isRecord(value) ||
+    !isOpaqueId(value.clientActionId) ||
+    !isVerifier(value.adminVerifier)
+  ) {
+    return null;
+  }
+  return {
+    clientActionId: value.clientActionId,
+    adminVerifier: value.adminVerifier,
   };
 }
 
@@ -578,13 +654,61 @@ export class GameRoom extends DurableObject<Env> {
     if (input === null) {
       return invalidMutation(loaded.aggregate.room.roomRevision);
     }
+    const now = Date.now();
     const storedAction = this.securityRepository.getSecurityActionResult(
       input.clientActionId,
     );
+    const replaySession = this.securityRepository.getSessionByVerifier(
+      input.credentialVerifier,
+    );
     if (storedAction !== null) {
-      return { ...storedAction, replayed: true };
+      const participant = loaded.aggregate.room.participants.find(
+        (candidate) => candidate.id === replaySession?.participantId,
+      );
+      if (
+        sessionIsActive(replaySession, "ADMIN", now) &&
+        participant?.isAdmin === true &&
+        storedAction.participantId === participant.id
+      ) {
+        return {
+          ...storedAction,
+          expiresAt: replaySession.expiresAt,
+          replayed: true,
+        };
+      }
+      return {
+        status: "REJECTED",
+        code: "ACTION_REPLAY_UNAVAILABLE",
+        roomRevision: loaded.aggregate.room.roomRevision,
+        retryAfterSeconds: 0,
+      };
     }
-    const now = Date.now();
+    if (replaySession !== null) {
+      const participant = loaded.aggregate.room.participants.find(
+        (candidate) => candidate.id === replaySession.participantId,
+      );
+      if (
+        sessionIsActive(replaySession, "ADMIN", now) &&
+        participant?.isAdmin === true
+      ) {
+        return {
+          status: "OK",
+          roomRevision: loaded.aggregate.room.roomRevision,
+          participantId: participant.id,
+          pendingAdmissionId: null,
+          revokedParticipantId: null,
+          expiresAt: replaySession.expiresAt,
+          replayed: true,
+          sessionDisposition: null,
+        };
+      }
+      return {
+        status: "REJECTED",
+        code: "ACTION_REPLAY_UNAVAILABLE",
+        roomRevision: loaded.aggregate.room.roomRevision,
+        retryAfterSeconds: 0,
+      };
+    }
     const expiresAt = now + ADMIN_SESSION_TTL_MS;
     const existingAdmin = loaded.aggregate.room.participants.find(
       (participant) => participant.isAdmin,
@@ -810,6 +934,7 @@ export class GameRoom extends DurableObject<Env> {
             phase: room.phase,
             roomRevision: room.roomRevision,
             roster: room.participants.map(toPublicParticipant),
+            lobby: toLobbySnapshot(room, participant.id),
             pendingAdmissions: room.pendingAdmissions.map((admission) => ({
               id: admission.id,
               proposedUsername: admission.proposedUsername,
@@ -835,6 +960,7 @@ export class GameRoom extends DurableObject<Env> {
               participant: toPublicParticipant(participant),
               phase: room.phase,
               roomRevision: room.roomRevision,
+              lobby: toLobbySnapshot(room, participant.id),
             };
           }
         }
@@ -951,6 +1077,92 @@ export class GameRoom extends DurableObject<Env> {
         retryAfterSeconds: 0,
       };
     }
+    const replay = this.repository.getProcessedAction(
+      input.clientActionId,
+      loaded.aggregate.room.roomRevision,
+    );
+    const recoverableSession = this.securityRepository.getSessionByVerifier(
+      input.newGuestVerifier,
+    );
+    if (recoverableSession !== null) {
+      if (replay !== null && replay.status !== "APPLIED") {
+        return {
+          status: "REJECTED",
+          code: "ACTION_REPLAY_UNAVAILABLE",
+          roomRevision: loaded.aggregate.room.roomRevision,
+          retryAfterSeconds: 0,
+        };
+      }
+      if (sessionIsActive(recoverableSession, "PENDING", now)) {
+        const pendingAdmission = loaded.aggregate.room.pendingAdmissions.find(
+          (candidate) => candidate.id === recoverableSession.pendingAdmissionId,
+        );
+        if (pendingAdmission !== undefined) {
+          return {
+            status: "OK",
+            roomRevision:
+              replay?.roomRevision ?? loaded.aggregate.room.roomRevision,
+            participantId: null,
+            pendingAdmissionId: pendingAdmission.id,
+            revokedParticipantId: null,
+            expiresAt: recoverableSession.expiresAt,
+            replayed: true,
+            sessionDisposition: "RECOVERED_PENDING",
+          };
+        }
+      }
+      if (sessionIsActive(recoverableSession, "GUEST", now)) {
+        const participant = loaded.aggregate.room.participants.find(
+          (candidate) => candidate.id === recoverableSession.participantId,
+        );
+        if (participant !== undefined && !participant.isAdmin) {
+          return {
+            status: "OK",
+            roomRevision: loaded.aggregate.room.roomRevision,
+            participantId: participant.id,
+            pendingAdmissionId: null,
+            revokedParticipantId: null,
+            expiresAt: recoverableSession.expiresAt,
+            replayed: true,
+            sessionDisposition: "RECOVERED_GUEST",
+          };
+        }
+      }
+      if (
+        recoverableSession.kind === "PENDING" &&
+        recoverableSession.status === "DENIED" &&
+        recoverableSession.expiresAt > now &&
+        recoverableSession.deniedUntil !== null &&
+        recoverableSession.deniedUntil > now
+      ) {
+        return {
+          status: "OK",
+          roomRevision: loaded.aggregate.room.roomRevision,
+          participantId: null,
+          pendingAdmissionId: recoverableSession.pendingAdmissionId,
+          revokedParticipantId: null,
+          expiresAt: recoverableSession.expiresAt,
+          replayed: true,
+          sessionDisposition: "RECOVERED_DENIED",
+        };
+      }
+      return {
+        status: "REJECTED",
+        code: "ACTION_REPLAY_UNAVAILABLE",
+        roomRevision: loaded.aggregate.room.roomRevision,
+        retryAfterSeconds: 0,
+      };
+    }
+    if (replay !== null) {
+      return replay.status === "APPLIED"
+        ? {
+            status: "REJECTED",
+            code: "ACTION_REPLAY_UNAVAILABLE",
+            roomRevision: loaded.aggregate.room.roomRevision,
+            retryAfterSeconds: 0,
+          }
+        : commandMutation(replay, true, null, null);
+    }
     const rateDecision = this.securityRepository.inspectRateLimit(
       "ADMISSION_SUBMISSION",
       input.privacyKey,
@@ -972,13 +1184,6 @@ export class GameRoom extends DurableObject<Env> {
         roomRevision: loaded.aggregate.room.roomRevision,
         retryAfterSeconds: 0,
       };
-    }
-    const replay = this.repository.getProcessedAction(
-      input.clientActionId,
-      loaded.aggregate.room.roomRevision,
-    );
-    if (replay !== null) {
-      return commandMutation(replay, true, null, null);
     }
     const pendingAdmissionId = crypto.randomUUID();
     const expiresAt = now + PENDING_ADMISSION_TTL_MS;
@@ -1324,6 +1529,112 @@ export class GameRoom extends DurableObject<Env> {
     return commandMutation(transition.result, false);
   }
 
+  async setOwnLobbyRole(value: unknown): Promise<SecurityMutationResult> {
+    const loaded = this.loadSecureAggregate();
+    if (loaded.status === "TECHNICAL_UNAVAILABLE") {
+      return loaded;
+    }
+    const input = parseLobbyRoleInput(value);
+    if (input === null) {
+      return invalidMutation(loaded.aggregate.room.roomRevision);
+    }
+    const now = Date.now();
+    const authenticated = this.getActiveParticipantSession(
+      input.adminVerifier,
+      input.guestVerifier,
+      now,
+    );
+    if (authenticated === null) {
+      return this.unauthenticatedMutation(loaded.aggregate.room.roomRevision);
+    }
+    return this.applyAuthenticatedRoomCommand(
+      loaded.aggregate,
+      {
+        type: "SET_LOBBY_ROLE",
+        clientActionId: input.clientActionId,
+        actor:
+          authenticated.kind === "ADMIN"
+            ? { type: "ADMIN", participantId: authenticated.participantId }
+            : {
+                type: "PARTICIPANT",
+                participantId: authenticated.participantId,
+              },
+        participantId: authenticated.participantId,
+        lobbyRole: input.lobbyRole,
+      },
+      now,
+    );
+  }
+
+  async setOwnReady(value: unknown): Promise<SecurityMutationResult> {
+    const loaded = this.loadSecureAggregate();
+    if (loaded.status === "TECHNICAL_UNAVAILABLE") {
+      return loaded;
+    }
+    const input = parseReadyInput(value);
+    if (input === null) {
+      return invalidMutation(loaded.aggregate.room.roomRevision);
+    }
+    const now = Date.now();
+    const authenticated = this.getActiveParticipantSession(
+      input.adminVerifier,
+      input.guestVerifier,
+      now,
+    );
+    if (authenticated === null) {
+      return this.unauthenticatedMutation(loaded.aggregate.room.roomRevision);
+    }
+    return this.applyAuthenticatedRoomCommand(
+      loaded.aggregate,
+      {
+        type: "SET_READY",
+        clientActionId: input.clientActionId,
+        actor:
+          authenticated.kind === "ADMIN"
+            ? { type: "ADMIN", participantId: authenticated.participantId }
+            : {
+                type: "PARTICIPANT",
+                participantId: authenticated.participantId,
+              },
+        participantId: authenticated.participantId,
+        ready: input.ready,
+      },
+      now,
+    );
+  }
+
+  async startGameAsAdministrator(
+    value: unknown,
+  ): Promise<SecurityMutationResult> {
+    const loaded = this.loadSecureAggregate();
+    if (loaded.status === "TECHNICAL_UNAVAILABLE") {
+      return loaded;
+    }
+    const input = parseAdminStartGameInput(value);
+    if (input === null) {
+      return invalidMutation(loaded.aggregate.room.roomRevision);
+    }
+    const now = Date.now();
+    const session = this.securityRepository.getSessionByVerifier(
+      input.adminVerifier,
+    );
+    if (
+      !sessionIsActive(session, "ADMIN", now) ||
+      session.participantId === null
+    ) {
+      return this.unauthenticatedMutation(loaded.aggregate.room.roomRevision);
+    }
+    return this.applyAuthenticatedRoomCommand(
+      loaded.aggregate,
+      {
+        type: "START_GAME",
+        clientActionId: input.clientActionId,
+        actor: { type: "ADMIN", participantId: session.participantId },
+      },
+      now,
+    );
+  }
+
   override async alarm(): Promise<void> {
     if (this.unavailable !== null) {
       return;
@@ -1378,6 +1689,73 @@ export class GameRoom extends DurableObject<Env> {
       }
       throw error;
     }
+  }
+
+  private getActiveParticipantSession(
+    adminVerifier: string | null,
+    guestVerifier: string | null,
+    now: number,
+  ): ActiveParticipantSession | null {
+    const admin =
+      adminVerifier === null
+        ? null
+        : this.securityRepository.getSessionByVerifier(adminVerifier);
+    if (sessionIsActive(admin, "ADMIN", now) && admin.participantId !== null) {
+      return { ...admin, participantId: admin.participantId };
+    }
+    const guest =
+      guestVerifier === null
+        ? null
+        : this.securityRepository.getSessionByVerifier(guestVerifier);
+    if (sessionIsActive(guest, "GUEST", now) && guest.participantId !== null) {
+      return { ...guest, participantId: guest.participantId };
+    }
+    return null;
+  }
+
+  private unauthenticatedMutation(
+    roomRevision: number,
+  ): SecurityMutationResult {
+    return {
+      status: "REJECTED",
+      code: "UNAUTHENTICATED",
+      roomRevision,
+      retryAfterSeconds: 0,
+    };
+  }
+
+  private async applyAuthenticatedRoomCommand(
+    aggregate: RoomAggregate,
+    command: RoomCommand,
+    now: number,
+  ): Promise<SecurityMutationResult> {
+    const replay = this.repository.getProcessedAction(
+      command.clientActionId,
+      aggregate.room.roomRevision,
+    );
+    if (replay !== null) {
+      await this.synchronizeAlarm(aggregate.deadlines);
+      return commandMutation(replay, true);
+    }
+    const transition = applyRoomCommand(
+      aggregate,
+      command,
+      createProductionDomainServices(now),
+    );
+    this.repository.persist(
+      transition.aggregate,
+      command.clientActionId,
+      transition.result,
+      now,
+      () => {
+        this.securityRepository.revokeMissingReferences(
+          transition.aggregate.room,
+          now,
+        );
+      },
+    );
+    await this.synchronizeAlarm(transition.aggregate.deadlines);
+    return commandMutation(transition.result, false);
   }
 
   private quarantineSecurity(roomRevision: number): TechnicalUnavailableResult {

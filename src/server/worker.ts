@@ -11,6 +11,8 @@ import {
   serializeSecureCookie,
 } from "./security/cookies";
 import {
+  createAdministratorLoginCredential,
+  createAdmissionCredential,
   createSignedCredential,
   derivePrivacyKey,
   safelyEqualSecret,
@@ -175,9 +177,17 @@ async function adminLogin(request: Request, env: Env): Promise<Response> {
   if (parsed instanceof Response) {
     return parsed;
   }
+  if (typeof parsed.value !== "object" || parsed.value === null) {
+    return apiError(400, "Invalid request");
+  }
+  const loginBody = parsed.value as Record<string, unknown>;
+  const actionBody = isExactObject(loginBody, ["clientActionId", "passphrase"]);
   if (
-    !isExactObject(parsed.value, ["passphrase"]) ||
-    typeof parsed.value.passphrase !== "string"
+    !actionBody ||
+    typeof loginBody.passphrase !== "string" ||
+    typeof loginBody.clientActionId !== "string" ||
+    loginBody.clientActionId.length < 1 ||
+    loginBody.clientActionId.length > 128
   ) {
     return apiError(400, "Invalid request");
   }
@@ -198,7 +208,7 @@ async function adminLogin(request: Request, env: Env): Promise<Response> {
   let verified: boolean;
   try {
     verified = await verifyPasswordHash(
-      parsed.value.passphrase,
+      loginBody.passphrase,
       env.ADMIN_PASSWORD_HASH,
     );
   } catch {
@@ -206,7 +216,7 @@ async function adminLogin(request: Request, env: Env): Promise<Response> {
   }
   if (!verified) {
     const failure = await room.recordAdminLoginFailure({
-      clientActionId: crypto.randomUUID(),
+      clientActionId: loginBody.clientActionId,
       privacyKey: requestPrivacyKey,
     });
     const headers =
@@ -219,20 +229,27 @@ async function adminLogin(request: Request, env: Env): Promise<Response> {
       headers,
     );
   }
-  const credential = await createSignedCredential(
-    "ADMIN",
+  const credential = await createAdministratorLoginCredential(
+    loginBody.clientActionId,
     env.SESSION_SIGNING_KEY,
   );
   if (credential === null) {
     return apiError(503, "Authentication unavailable");
   }
   const result = await room.createAdministratorSession({
-    clientActionId: crypto.randomUUID(),
+    clientActionId: loginBody.clientActionId,
     credentialVerifier: credential.verifier,
     privacyKey: requestPrivacyKey,
   });
   if (result.status !== "OK") {
     return mutationResponse(result);
+  }
+  const remainingMaxAge =
+    result.expiresAt === null
+      ? 0
+      : Math.floor((result.expiresAt - Date.now()) / 1_000);
+  if (remainingMaxAge < 1) {
+    return apiError(409, "Authentication unavailable");
   }
   return jsonResponse(
     { status: "ok", role: "ADMIN", roomRevision: result.roomRevision },
@@ -241,7 +258,7 @@ async function adminLogin(request: Request, env: Env): Promise<Response> {
       "Set-Cookie": serializeSecureCookie(
         ADMIN_COOKIE_NAME,
         credential.credential,
-        ADMIN_SESSION_MAX_AGE_SECONDS,
+        Math.min(ADMIN_SESSION_MAX_AGE_SECONDS, remainingMaxAge),
       ),
     },
   );
@@ -394,6 +411,8 @@ async function submitAdmission(request: Request, env: Env): Promise<Response> {
   if (
     !isExactObject(parsed.value, ["clientActionId", "username"]) ||
     typeof parsed.value.clientActionId !== "string" ||
+    parsed.value.clientActionId.length < 1 ||
+    parsed.value.clientActionId.length > 128 ||
     typeof parsed.value.username !== "string"
   ) {
     return apiError(400, "Invalid request");
@@ -401,7 +420,10 @@ async function submitAdmission(request: Request, env: Env): Promise<Response> {
   const [verifiers, requestPrivacyKey, newCredential] = await Promise.all([
     requestVerifiers(request, env),
     privacyKey(request, env),
-    createSignedCredential("GUEST", env.SESSION_SIGNING_KEY),
+    createAdmissionCredential(
+      parsed.value.clientActionId,
+      env.SESSION_SIGNING_KEY,
+    ),
   ]);
   if (requestPrivacyKey === null || newCredential === null) {
     return apiError(503, "Admission unavailable");
@@ -418,7 +440,12 @@ async function submitAdmission(request: Request, env: Env): Promise<Response> {
     return mutationResponse(result);
   }
   const headers: Record<string, string> = {};
-  if (result.sessionDisposition === "NEW_PENDING") {
+  if (
+    result.sessionDisposition === "NEW_PENDING" ||
+    result.sessionDisposition === "RECOVERED_PENDING" ||
+    result.sessionDisposition === "RECOVERED_GUEST" ||
+    result.sessionDisposition === "RECOVERED_DENIED"
+  ) {
     headers["Set-Cookie"] = serializeSecureCookie(
       GUEST_COOKIE_NAME,
       newCredential.credential,
@@ -428,7 +455,12 @@ async function submitAdmission(request: Request, env: Env): Promise<Response> {
   return jsonResponse(
     {
       status:
-        result.sessionDisposition === "EXISTING_GUEST" ? "APPROVED" : "PENDING",
+        result.sessionDisposition === "EXISTING_GUEST" ||
+        result.sessionDisposition === "RECOVERED_GUEST"
+          ? "APPROVED"
+          : result.sessionDisposition === "RECOVERED_DENIED"
+            ? "DENIED"
+            : "PENDING",
       roomRevision: result.roomRevision,
       pendingAdmissionId: result.pendingAdmissionId,
       participantId: result.participantId,
@@ -530,6 +562,87 @@ async function editUsername(request: Request, env: Env): Promise<Response> {
   );
 }
 
+async function setLobbyRole(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") {
+    return apiError(405, "Method not allowed");
+  }
+  const parsed = await requireJsonMutation(request);
+  if (parsed instanceof Response) {
+    return parsed;
+  }
+  if (
+    !isExactObject(parsed.value, ["clientActionId", "lobbyRole"]) ||
+    typeof parsed.value.clientActionId !== "string" ||
+    !(
+      parsed.value.lobbyRole === "PLAYING" ||
+      parsed.value.lobbyRole === "SPECTATING"
+    )
+  ) {
+    return apiError(400, "Invalid request");
+  }
+  const verifiers = await requestVerifiers(request, env);
+  return mutationResponse(
+    await roomStub(env).setOwnLobbyRole({
+      clientActionId: parsed.value.clientActionId,
+      adminVerifier: verifiers.adminVerifier,
+      guestVerifier: verifiers.guestVerifier,
+      lobbyRole: parsed.value.lobbyRole,
+    }),
+  );
+}
+
+async function setReady(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") {
+    return apiError(405, "Method not allowed");
+  }
+  const parsed = await requireJsonMutation(request);
+  if (parsed instanceof Response) {
+    return parsed;
+  }
+  if (
+    !isExactObject(parsed.value, ["clientActionId", "ready"]) ||
+    typeof parsed.value.clientActionId !== "string" ||
+    typeof parsed.value.ready !== "boolean"
+  ) {
+    return apiError(400, "Invalid request");
+  }
+  const verifiers = await requestVerifiers(request, env);
+  return mutationResponse(
+    await roomStub(env).setOwnReady({
+      clientActionId: parsed.value.clientActionId,
+      adminVerifier: verifiers.adminVerifier,
+      guestVerifier: verifiers.guestVerifier,
+      ready: parsed.value.ready,
+    }),
+  );
+}
+
+async function startGame(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") {
+    return apiError(405, "Method not allowed");
+  }
+  const parsed = await requireJsonMutation(request);
+  if (parsed instanceof Response) {
+    return parsed;
+  }
+  if (
+    !isExactObject(parsed.value, ["clientActionId"]) ||
+    typeof parsed.value.clientActionId !== "string"
+  ) {
+    return apiError(400, "Invalid request");
+  }
+  const { adminVerifier } = await requestVerifiers(request, env);
+  if (adminVerifier === null) {
+    return apiError(401, "Authentication required");
+  }
+  return mutationResponse(
+    await roomStub(env).startGameAsAdministrator({
+      clientActionId: parsed.value.clientActionId,
+      adminVerifier,
+    }),
+  );
+}
+
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
@@ -554,6 +667,15 @@ export default {
       }
       if (url.pathname === "/api/participants/me/username") {
         return await editUsername(request, env);
+      }
+      if (url.pathname === "/api/participants/me/lobby-role") {
+        return await setLobbyRole(request, env);
+      }
+      if (url.pathname === "/api/participants/me/ready") {
+        return await setReady(request, env);
+      }
+      if (url.pathname === "/api/admin/start-game") {
+        return await startGame(request, env);
       }
 
       const admissionAction =

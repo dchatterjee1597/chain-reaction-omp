@@ -1,63 +1,87 @@
-import { resolvePlaceholderRoute, type PlaceholderRoute } from "./routing";
-
-interface RouteContent {
-  eyebrow: string;
-  title: string;
-  description: string;
-}
-
-const ROUTE_CONTENT: Record<PlaceholderRoute, RouteContent> = {
-  landing: {
-    eyebrow: "Private multiplayer",
-    title: "Chain Reaction",
-    description:
-      "The Cloudflare foundation is ready. Game sessions will arrive in the next implementation milestones.",
-  },
-  admin: {
-    eyebrow: "Administrator",
-    title: "Admin access placeholder",
-    description:
-      "Secure administrator authentication and room controls are deliberately deferred to Milestone 3.",
-  },
-  join: {
-    eyebrow: "Guest access",
-    title: "Join flow placeholder",
-    description:
-      "Invitation validation, approval, and lobby entry are not active in this bootstrap milestone.",
-  },
-  invite: {
-    eyebrow: "Private invitation",
-    title: "Invitation placeholder",
-    description:
-      "This route is refresh-safe. Token exchange and admission are deliberately deferred to Milestone 3.",
-  },
-  "not-found": {
-    eyebrow: "Unknown route",
-    title: "Page not found",
-    description: "This address is not part of the private game application.",
-  },
-};
+import { AdminDashboard, AdminLoginView } from "./admin/admin-view";
+import { StatusBanner } from "./components/status";
+import { useSession } from "./hooks/use-session";
+import { GenericUnavailableInvitation, JoinView } from "./join/join-view";
+import { resolveAppRoute } from "./routing";
+import {
+  LandingPage,
+  LoadingPage,
+  NotFoundPage,
+  SessionErrorPage,
+} from "./views/static-pages";
+import { UiPreviewPage } from "./views/ui-preview";
 
 export function App() {
-  const route = resolvePlaceholderRoute(window.location.pathname);
-  const content = ROUTE_CONTENT[route];
+  const route = resolveAppRoute(window.location.pathname, import.meta.env.DEV);
 
   return (
-    <main className="page-shell">
-      <section className="placeholder-card" aria-labelledby="page-title">
-        <div className="status-pill">
-          <span aria-hidden="true" className="status-dot" />
-          Milestone 0 · Foundation ready
-        </div>
-        <p className="eyebrow">{content.eyebrow}</p>
-        <h1 id="page-title">{content.title}</h1>
-        <p className="description">{content.description}</p>
-        <nav aria-label="Placeholder routes" className="route-links">
-          <a href="/">Home</a>
-          <a href="/admin">Admin</a>
-          <a href="/join">Join</a>
-        </nav>
-      </section>
-    </main>
+    <>
+      <div className="desktop-notice" role="status">
+        <strong>Desktop browser required</strong>
+        <p>This version needs a browser window at least 900 pixels wide.</p>
+      </div>
+      <div className="application-root">
+        {route === "landing" ? <LandingPage /> : null}
+        {route === "admin" ? <AdminRoute /> : null}
+        {route === "join" ? (
+          window.location.search === "?state=unavailable" ? (
+            <GenericUnavailableInvitation />
+          ) : (
+            <JoinRoute />
+          )
+        ) : null}
+        {route === "ui-preview" ? <UiPreviewPage /> : null}
+        {route === "not-found" ? <NotFoundPage /> : null}
+      </div>
+    </>
+  );
+}
+
+function AdminRoute() {
+  const state = useSession();
+  if (state.loading && state.session === null) {
+    return <LoadingPage />;
+  }
+  if (state.session === null) {
+    return <SessionErrorPage onRetry={state.refresh} />;
+  }
+  return (
+    <>
+      {state.refreshError ? <RefreshWarning onRetry={state.refresh} /> : null}
+      {state.session.category === "ADMIN" ? (
+        <AdminDashboard session={state.session} onRefresh={state.refresh} />
+      ) : (
+        <AdminLoginView onAuthenticated={state.refresh} />
+      )}
+    </>
+  );
+}
+
+function JoinRoute() {
+  const state = useSession();
+  if (state.loading && state.session === null) {
+    return <LoadingPage />;
+  }
+  if (state.session === null) {
+    return <SessionErrorPage onRetry={state.refresh} />;
+  }
+  return (
+    <>
+      {state.refreshError ? <RefreshWarning onRetry={state.refresh} /> : null}
+      <JoinView session={state.session} onRefresh={state.refresh} />
+    </>
+  );
+}
+
+function RefreshWarning({ onRetry }: Readonly<{ onRetry: () => void }>) {
+  return (
+    <div className="refresh-warning">
+      <StatusBanner tone="warning" live>
+        The last refresh failed. Displaying the most recent safe snapshot.
+        <button className="button button--text" type="button" onClick={onRetry}>
+          Retry now
+        </button>
+      </StatusBanner>
+    </div>
   );
 }

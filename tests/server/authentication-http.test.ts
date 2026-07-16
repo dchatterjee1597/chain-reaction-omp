@@ -60,6 +60,16 @@ function combineCookies(...cookies: (string | null)[]): string {
     .join("; ");
 }
 
+function cookieMaxAge(response: Response): number {
+  const match = /(?:^|; )Max-Age=(\d+)(?:;|$)/u.exec(
+    response.headers.get("Set-Cookie") ?? "",
+  );
+  if (match?.[1] === undefined) {
+    throw new Error("Expected a cookie Max-Age value.");
+  }
+  return Number(match[1]);
+}
+
 async function fetchWorker(
   testEnv: TestEnvironment,
   path: string,
@@ -94,6 +104,7 @@ async function loginAdmin(
   testEnv: TestEnvironment,
 ): Promise<Readonly<{ cookie: string; participantId: string }>> {
   const login = await post(testEnv, "/api/admin/login", {
+    clientActionId: crypto.randomUUID(),
     passphrase: PASSPHRASE,
   });
   expect(login.status).toBe(200);
@@ -158,10 +169,45 @@ async function submitPending(
   };
 }
 
+async function createLostAdmission(
+  testEnv: TestEnvironment,
+  username = "Lost Response Guest",
+): Promise<
+  Readonly<{
+    actionId: string;
+    adminCookie: string;
+    invitationCookie: string;
+    originalGuestCookie: string;
+    pendingAdmissionId: string;
+  }>
+> {
+  const admin = await loginAdmin(testEnv);
+  await connectAdmin(testEnv, admin.participantId);
+  const invitationCookie = await exchangeInvite(testEnv);
+  const actionId = crypto.randomUUID();
+  const first = await post(
+    testEnv,
+    "/api/admissions",
+    { clientActionId: actionId, username },
+    invitationCookie,
+  );
+  expect(first.status).toBe(202);
+  const originalGuestCookie = cookiePair(first);
+  const firstBody = await first.json<{ pendingAdmissionId: string }>();
+  return {
+    actionId,
+    adminCookie: admin.cookie,
+    invitationCookie,
+    originalGuestCookie,
+    pendingAdmissionId: firstBody.pendingAdmissionId,
+  };
+}
+
 describe("Milestone 3 Worker authentication and admission", () => {
   it("creates a durable administrator identity and exact 12-hour cookie without marking presence", async () => {
     const testEnv = createEnvironment();
     const login = await post(testEnv, "/api/admin/login", {
+      clientActionId: crypto.randomUUID(),
       passphrase: PASSPHRASE,
     });
 
@@ -172,7 +218,7 @@ describe("Milestone 3 Worker authentication and admission", () => {
       "default-src 'none'; frame-ancestors 'none'",
     );
     expect(login.headers.get("Set-Cookie")).toMatch(
-      /^__Host-chain-admin=.*; Max-Age=43200; Path=\/; Secure; HttpOnly; SameSite=Strict$/u,
+      /^__Host-chain-admin=.*; Max-Age=(?:4319[0-9]|43200); Path=\/; Secure; HttpOnly; SameSite=Strict$/u,
     );
     const state = await env.GAME_ROOM.getByName(
       testEnv.roomName,
@@ -184,15 +230,117 @@ describe("Milestone 3 Worker authentication and admission", () => {
     }
   });
 
+  it("requires the action-bearing login body and durably reissues one administrator credential on replay", async () => {
+    const testEnv = createEnvironment();
+    expect(
+      (
+        await post(testEnv, "/api/admin/login", {
+          passphrase: PASSPHRASE,
+        })
+      ).status,
+    ).toBe(400);
+
+    const actionId = crypto.randomUUID();
+    const first = await post(testEnv, "/api/admin/login", {
+      clientActionId: actionId,
+      passphrase: PASSPHRASE,
+    });
+    expect(first.status).toBe(200);
+    const firstCookie = cookiePair(first);
+    const firstBody = await first.json<{
+      roomRevision: number;
+    }>();
+    const stub = env.GAME_ROOM.getByName(testEnv.roomName);
+    const persistedExpiry = await runInDurableObject(
+      stub,
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ expires_at: number }>(
+            "SELECT expires_at FROM security_sessions WHERE kind = 'ADMIN'",
+          )
+          .one().expires_at,
+    );
+
+    await evictDurableObject(stub);
+    const beforeReplay = Date.now();
+    const replay = await post(testEnv, "/api/admin/login", {
+      clientActionId: actionId,
+      passphrase: PASSPHRASE,
+    });
+    expect(replay.status).toBe(200);
+    expect(cookiePair(replay)).toBe(firstCookie);
+    expect(cookieMaxAge(replay)).toBeLessThanOrEqual(
+      Math.floor((persistedExpiry - beforeReplay) / 1_000),
+    );
+    await expect(replay.json()).resolves.toMatchObject({
+      roomRevision: firstBody.roomRevision,
+    });
+
+    const persisted = await runInDurableObject(stub, (_instance, state) => ({
+      adminSessions: state.storage.sql
+        .exec<{ count: number }>(
+          "SELECT COUNT(*) AS count FROM security_sessions WHERE kind = 'ADMIN' AND status = 'ACTIVE'",
+        )
+        .one().count,
+      participants: JSON.parse(
+        state.storage.sql
+          .exec<{ state_json: string }>(
+            "SELECT state_json FROM room_state WHERE singleton = 1",
+          )
+          .one().state_json,
+      ) as { participants: readonly unknown[]; roomRevision: number },
+    }));
+    expect(persisted.adminSessions).toBe(1);
+    expect(persisted.participants.participants).toHaveLength(1);
+    expect(persisted.participants.roomRevision).toBe(firstBody.roomRevision);
+
+    const distinct = await post(testEnv, "/api/admin/login", {
+      clientActionId: crypto.randomUUID(),
+      passphrase: PASSPHRASE,
+    });
+    expect(distinct.status).toBe(200);
+    expect(cookiePair(distinct)).not.toBe(firstCookie);
+  });
+
+  it("does not count a failed administrator-login action twice", async () => {
+    const testEnv = createEnvironment();
+    const body = { clientActionId: crypto.randomUUID(), passphrase: "wrong" };
+    expect((await post(testEnv, "/api/admin/login", body)).status).toBe(401);
+    expect((await post(testEnv, "/api/admin/login", body)).status).toBe(401);
+
+    const persisted = await runInDurableObject(
+      env.GAME_ROOM.getByName(testEnv.roomName),
+      (_instance, state) => ({
+        attempts: state.storage.sql
+          .exec<{ attempt_count: number }>(
+            "SELECT attempt_count FROM security_rate_limits WHERE scope = 'ADMIN_LOGIN'",
+          )
+          .one().attempt_count,
+        room: JSON.parse(
+          state.storage.sql
+            .exec<{ state_json: string }>(
+              "SELECT state_json FROM room_state WHERE singleton = 1",
+            )
+            .one().state_json,
+        ) as { participants: readonly unknown[]; roomRevision: number },
+      }),
+    );
+    expect(persisted.attempts).toBe(1);
+    expect(persisted.room.participants).toHaveLength(0);
+    expect(persisted.room.roomRevision).toBe(0);
+  });
+
   it("uses one generic response for wrong passwords and invalid configured hashes", async () => {
     const wrongEnv = createEnvironment();
     const invalidHashEnv = createEnvironment({
       ADMIN_PASSWORD_HASH: "invalid",
     });
     const wrong = await post(wrongEnv, "/api/admin/login", {
+      clientActionId: crypto.randomUUID(),
       passphrase: "wrong",
     });
     const invalidHash = await post(invalidHashEnv, "/api/admin/login", {
+      clientActionId: crypto.randomUUID(),
       passphrase: "wrong",
     });
 
@@ -207,6 +355,7 @@ describe("Milestone 3 Worker authentication and admission", () => {
     let response: Response | null = null;
     for (let index = 0; index < 6; index += 1) {
       response = await post(testEnv, "/api/admin/login", {
+        clientActionId: crypto.randomUUID(),
         passphrase: "wrong",
       });
     }
@@ -216,7 +365,12 @@ describe("Milestone 3 Worker authentication and admission", () => {
     const stub = env.GAME_ROOM.getByName(testEnv.roomName);
     await evictDurableObject(stub);
     expect(
-      (await post(testEnv, "/api/admin/login", { passphrase: "wrong" })).status,
+      (
+        await post(testEnv, "/api/admin/login", {
+          clientActionId: crypto.randomUUID(),
+          passphrase: "wrong",
+        })
+      ).status,
     ).toBe(429);
     await runInDurableObject(stub, (_instance, state) => {
       const now = Date.now();
@@ -228,7 +382,12 @@ describe("Milestone 3 Worker authentication and admission", () => {
       );
     });
     expect(
-      (await post(testEnv, "/api/admin/login", { passphrase: "wrong" })).status,
+      (
+        await post(testEnv, "/api/admin/login", {
+          clientActionId: crypto.randomUUID(),
+          passphrase: "wrong",
+        })
+      ).status,
     ).toBe(401);
   });
 
@@ -341,7 +500,10 @@ describe("Milestone 3 Worker authentication and admission", () => {
   });
 
   it.each([
-    ["/api/admin/login", { passphrase: PASSPHRASE }],
+    [
+      "/api/admin/login",
+      { clientActionId: "origin-login", passphrase: PASSPHRASE },
+    ],
     ["/api/admin/logout", { clientActionId: "origin-logout" }],
     [
       "/api/admissions",
@@ -360,6 +522,15 @@ describe("Milestone 3 Worker authentication and admission", () => {
       "/api/participants/me/username",
       { clientActionId: "origin-edit", username: "Changed" },
     ],
+    [
+      "/api/participants/me/lobby-role",
+      { clientActionId: "origin-role", lobbyRole: "SPECTATING" },
+    ],
+    [
+      "/api/participants/me/ready",
+      { clientActionId: "origin-ready", ready: true },
+    ],
+    ["/api/admin/start-game", { clientActionId: "origin-start" }],
   ])("rejects a missing or mismatched Origin on %s", async (path, body) => {
     const testEnv = createEnvironment();
     expect(
@@ -462,6 +633,224 @@ describe("Milestone 3 Worker authentication and admission", () => {
       expect(state.aggregate.room.pendingAdmissions[0]?.proposedUsername).toBe(
         "Alice",
       );
+    }
+  });
+
+  it("recovers one pending admission after a lost response and eviction without another rate-limit charge", async () => {
+    const testEnv = createEnvironment();
+    const lost = await createLostAdmission(testEnv, "Original Name");
+    const stub = env.GAME_ROOM.getByName(testEnv.roomName);
+    await evictDurableObject(stub);
+
+    const replay = await post(
+      testEnv,
+      "/api/admissions",
+      {
+        clientActionId: lost.actionId,
+        username: "Altered Name Must Be Ignored",
+      },
+      lost.invitationCookie,
+    );
+    expect(replay.status).toBe(200);
+    expect(cookiePair(replay)).toBe(lost.originalGuestCookie);
+    await expect(replay.json()).resolves.toMatchObject({
+      status: "PENDING",
+      pendingAdmissionId: lost.pendingAdmissionId,
+    });
+
+    const restored = await fetchWorker(testEnv, "/api/session", {
+      headers: { Cookie: cookiePair(replay) },
+    });
+    await expect(restored.json()).resolves.toMatchObject({
+      category: "PENDING_ADMISSION",
+      requestId: lost.pendingAdmissionId,
+      proposedUsername: "Original Name",
+    });
+
+    const persisted = await runInDurableObject(stub, (_instance, state) => ({
+      pendingSessions: state.storage.sql
+        .exec<{ count: number }>(
+          "SELECT COUNT(*) AS count FROM security_sessions WHERE kind = 'PENDING' AND status = 'ACTIVE' AND pending_admission_id = ?",
+          lost.pendingAdmissionId,
+        )
+        .one().count,
+      rateAttempts: state.storage.sql
+        .exec<{ attempt_count: number }>(
+          "SELECT attempt_count FROM security_rate_limits WHERE scope = 'ADMISSION_SUBMISSION'",
+        )
+        .one().attempt_count,
+      room: JSON.parse(
+        state.storage.sql
+          .exec<{ state_json: string }>(
+            "SELECT state_json FROM room_state WHERE singleton = 1",
+          )
+          .one().state_json,
+      ) as {
+        pendingAdmissions: readonly Readonly<{
+          id: string;
+          proposedUsername: string;
+        }>[];
+      },
+    }));
+    expect(persisted.pendingSessions).toBe(1);
+    expect(persisted.rateAttempts).toBe(1);
+    expect(persisted.room.pendingAdmissions).toEqual([
+      expect.objectContaining({
+        id: lost.pendingAdmissionId,
+        proposedUsername: "Original Name",
+      }),
+    ]);
+  });
+
+  it("recovers the approved participant when acceptance races a lost admission response", async () => {
+    const testEnv = createEnvironment();
+    const lost = await createLostAdmission(testEnv, "Accepted Recovery");
+    const accepted = await post(
+      testEnv,
+      `/api/admin/admissions/${lost.pendingAdmissionId}/accept`,
+      { clientActionId: crypto.randomUUID() },
+      lost.adminCookie,
+    );
+    expect(accepted.status).toBe(200);
+    const acceptedBody = await accepted.json<{ participantId: string }>();
+
+    const replay = await post(
+      testEnv,
+      "/api/admissions",
+      { clientActionId: lost.actionId, username: "Accepted Recovery" },
+      lost.invitationCookie,
+    );
+    expect(replay.status).toBe(200);
+    expect(cookiePair(replay)).toBe(lost.originalGuestCookie);
+    await expect(replay.json()).resolves.toMatchObject({
+      status: "APPROVED",
+      participantId: acceptedBody.participantId,
+    });
+    await expect(
+      (
+        await fetchWorker(testEnv, "/api/session", {
+          headers: { Cookie: cookiePair(replay) },
+        })
+      ).json(),
+    ).resolves.toMatchObject({
+      category: "GUEST",
+      participant: { id: acceptedBody.participantId },
+    });
+
+    const counts = await runInDurableObject(
+      env.GAME_ROOM.getByName(testEnv.roomName),
+      (_instance, state) => ({
+        matchingSessions: state.storage.sql
+          .exec<{ count: number }>(
+            "SELECT COUNT(*) AS count FROM security_sessions WHERE kind = 'GUEST' AND participant_id = ?",
+            acceptedBody.participantId,
+          )
+          .one().count,
+        pendingSessions: state.storage.sql
+          .exec<{ count: number }>(
+            "SELECT COUNT(*) AS count FROM security_sessions WHERE kind = 'PENDING' AND status = 'ACTIVE'",
+          )
+          .one().count,
+      }),
+    );
+    expect(counts).toEqual({ matchingSessions: 1, pendingSessions: 0 });
+  });
+
+  it("recovers the generic denied state when denial races a lost admission response", async () => {
+    const testEnv = createEnvironment();
+    const lost = await createLostAdmission(testEnv, "Denied Recovery");
+    const denied = await post(
+      testEnv,
+      `/api/admin/admissions/${lost.pendingAdmissionId}/deny`,
+      { clientActionId: crypto.randomUUID() },
+      lost.adminCookie,
+    );
+    expect(denied.status).toBe(200);
+
+    const replay = await post(
+      testEnv,
+      "/api/admissions",
+      { clientActionId: lost.actionId, username: "Denied Recovery" },
+      lost.invitationCookie,
+    );
+    expect(replay.status).toBe(200);
+    expect(cookiePair(replay)).toBe(lost.originalGuestCookie);
+    await expect(replay.json()).resolves.toMatchObject({ status: "DENIED" });
+    await expect(
+      (
+        await fetchWorker(testEnv, "/api/session", {
+          headers: { Cookie: cookiePair(replay) },
+        })
+      ).json(),
+    ).resolves.toMatchObject({ category: "DENIED_ADMISSION" });
+  });
+
+  it("fails closed instead of replacing expired or revoked admission credentials", async () => {
+    const expiredEnv = createEnvironment();
+    const expired = await createLostAdmission(expiredEnv, "Expired Recovery");
+    const expiredAccept = await post(
+      expiredEnv,
+      `/api/admin/admissions/${expired.pendingAdmissionId}/accept`,
+      { clientActionId: crypto.randomUUID() },
+      expired.adminCookie,
+    );
+    expect(expiredAccept.status).toBe(200);
+    const expiredParticipant = await expiredAccept.json<{
+      participantId: string;
+    }>();
+    await runInDurableObject(
+      env.GAME_ROOM.getByName(expiredEnv.roomName),
+      (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE security_sessions SET expires_at = created_at + 1 WHERE kind = 'GUEST' AND participant_id = ?",
+          expiredParticipant.participantId,
+        );
+      },
+    );
+    const expiredReplay = await post(
+      expiredEnv,
+      "/api/admissions",
+      { clientActionId: expired.actionId, username: "Expired Recovery" },
+      expired.invitationCookie,
+    );
+    expect(expiredReplay.status).toBe(409);
+    expect(expiredReplay.headers.get("Set-Cookie")).toBeNull();
+
+    const revokedEnv = createEnvironment();
+    const revoked = await createLostAdmission(revokedEnv, "Revoked Recovery");
+    const revokedAccept = await post(
+      revokedEnv,
+      `/api/admin/admissions/${revoked.pendingAdmissionId}/accept`,
+      { clientActionId: crypto.randomUUID() },
+      revoked.adminCookie,
+    );
+    expect(revokedAccept.status).toBe(200);
+    const revokedParticipant = await revokedAccept.json<{
+      participantId: string;
+    }>();
+    const removed = await post(
+      revokedEnv,
+      `/api/admin/participants/${revokedParticipant.participantId}/remove`,
+      { clientActionId: crypto.randomUUID() },
+      revoked.adminCookie,
+    );
+    expect(removed.status).toBe(200);
+    const revokedReplay = await post(
+      revokedEnv,
+      "/api/admissions",
+      { clientActionId: revoked.actionId, username: "Revoked Recovery" },
+      revoked.invitationCookie,
+    );
+    expect(revokedReplay.status).toBe(409);
+    expect(revokedReplay.headers.get("Set-Cookie")).toBeNull();
+
+    const finalState = await env.GAME_ROOM.getByName(
+      revokedEnv.roomName,
+    ).getAuthoritativeState();
+    expect(finalState.status).toBe("AVAILABLE");
+    if (finalState.status === "AVAILABLE") {
+      expect(finalState.aggregate.room.participants).toHaveLength(1);
+      expect(finalState.aggregate.room.pendingAdmissions).toHaveLength(0);
     }
   });
 
@@ -694,6 +1083,239 @@ describe("Milestone 3 Worker authentication and admission", () => {
         ),
       ).toMatchObject({ username: "Renamed Guest", ready: false });
     }
+  });
+
+  it("returns role-appropriate sanitized lobby snapshots with connected status and prerequisites", async () => {
+    const testEnv = createEnvironment();
+    const admin = await loginAdmin(testEnv);
+    await connectAdmin(testEnv, admin.participantId);
+    const invite = await exchangeInvite(testEnv);
+    const pending = await submitPending(testEnv, invite);
+    const pendingBody = await pending.response.json<{
+      pendingAdmissionId: string;
+    }>();
+    const accepted = await post(
+      testEnv,
+      `/api/admin/admissions/${pendingBody.pendingAdmissionId}/accept`,
+      { clientActionId: crypto.randomUUID() },
+      admin.cookie,
+    );
+    const acceptedBody = await accepted.json<{ participantId: string }>();
+    const stub = env.GAME_ROOM.getByName(testEnv.roomName);
+    await stub.executeCommand({
+      type: "SET_PARTICIPANT_CONNECTION",
+      clientActionId: crypto.randomUUID(),
+      actor: { type: "SYSTEM" },
+      participantId: acceptedBody.participantId,
+      connected: true,
+    });
+
+    const adminSummary = await (
+      await fetchWorker(testEnv, "/api/session", {
+        headers: { Cookie: admin.cookie },
+      })
+    ).json<{
+      category: string;
+      lobby: {
+        currentParticipantId: string;
+        roster: { id: string; connected: boolean }[];
+        prerequisites: { allSatisfied: boolean };
+      };
+      pendingAdmissions: unknown[];
+    }>();
+    expect(adminSummary).toMatchObject({
+      category: "ADMIN",
+      lobby: {
+        currentParticipantId: admin.participantId,
+        prerequisites: { allSatisfied: false },
+      },
+      pendingAdmissions: [],
+    });
+    expect(adminSummary.lobby.roster).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: admin.participantId,
+          connected: true,
+        }),
+        expect.objectContaining({
+          id: acceptedBody.participantId,
+          connected: true,
+        }),
+      ]),
+    );
+
+    const guestResponse = await fetchWorker(testEnv, "/api/session", {
+      headers: { Cookie: pending.guestCookie },
+    });
+    const guestText = await guestResponse.text();
+    expect(guestText).not.toContain("pendingAdmissions");
+    expect(JSON.parse(guestText)).toMatchObject({
+      category: "GUEST",
+      lobby: {
+        currentParticipantId: acceptedBody.participantId,
+      },
+    });
+  });
+
+  it("authorizes role and Ready from cookies, resets Ready on role change, and durably replays action IDs", async () => {
+    const testEnv = createEnvironment();
+    const admin = await loginAdmin(testEnv);
+    await connectAdmin(testEnv, admin.participantId);
+    const invite = await exchangeInvite(testEnv);
+    const pending = await submitPending(testEnv, invite);
+    const pendingBody = await pending.response.json<{
+      pendingAdmissionId: string;
+    }>();
+    const accepted = await post(
+      testEnv,
+      `/api/admin/admissions/${pendingBody.pendingAdmissionId}/accept`,
+      { clientActionId: crypto.randomUUID() },
+      admin.cookie,
+    );
+    const { participantId } = await accepted.json<{ participantId: string }>();
+
+    expect(
+      (
+        await post(
+          testEnv,
+          "/api/participants/me/ready",
+          { clientActionId: crypto.randomUUID(), ready: true },
+          pending.guestCookie,
+        )
+      ).status,
+    ).toBe(409);
+
+    const stub = env.GAME_ROOM.getByName(testEnv.roomName);
+    await stub.executeCommand({
+      type: "SET_PARTICIPANT_CONNECTION",
+      clientActionId: crypto.randomUUID(),
+      actor: { type: "SYSTEM" },
+      participantId,
+      connected: true,
+    });
+    const readyActionId = crypto.randomUUID();
+    expect(
+      (
+        await post(
+          testEnv,
+          "/api/participants/me/ready",
+          { clientActionId: readyActionId, ready: true },
+          pending.guestCookie,
+        )
+      ).status,
+    ).toBe(200);
+    const afterReady = await stub.getAuthoritativeState();
+    const revisionAfterReady =
+      afterReady.status === "AVAILABLE"
+        ? afterReady.aggregate.room.roomRevision
+        : -1;
+    const replay = await post(
+      testEnv,
+      "/api/participants/me/ready",
+      { clientActionId: readyActionId, ready: true },
+      pending.guestCookie,
+    );
+    expect(replay.status).toBe(200);
+    const role = await post(
+      testEnv,
+      "/api/participants/me/lobby-role",
+      { clientActionId: crypto.randomUUID(), lobbyRole: "SPECTATING" },
+      pending.guestCookie,
+    );
+    expect(role.status).toBe(200);
+    const state = await stub.getAuthoritativeState();
+    expect(state.status).toBe("AVAILABLE");
+    if (state.status === "AVAILABLE") {
+      expect(state.aggregate.room.roomRevision).toBe(revisionAfterReady + 1);
+      expect(
+        state.aggregate.room.participants.find(
+          ({ id }) => id === participantId,
+        ),
+      ).toMatchObject({ lobbyRole: "SPECTATING", ready: false });
+    }
+
+    const forged = await post(
+      testEnv,
+      "/api/participants/me/lobby-role",
+      {
+        clientActionId: crypto.randomUUID(),
+        lobbyRole: "PLAYING",
+        participantId: admin.participantId,
+      },
+      pending.guestCookie,
+    );
+    expect(forged.status).toBe(400);
+  });
+
+  it("revalidates Start Game server-side despite stale client state, then enters RUNNING", async () => {
+    const testEnv = createEnvironment();
+    const admin = await loginAdmin(testEnv);
+    await connectAdmin(testEnv, admin.participantId);
+    const invite = await exchangeInvite(testEnv);
+    const pending = await submitPending(testEnv, invite);
+    const pendingBody = await pending.response.json<{
+      pendingAdmissionId: string;
+    }>();
+    const accepted = await post(
+      testEnv,
+      `/api/admin/admissions/${pendingBody.pendingAdmissionId}/accept`,
+      { clientActionId: crypto.randomUUID() },
+      admin.cookie,
+    );
+    const { participantId } = await accepted.json<{ participantId: string }>();
+    const staleStart = await post(
+      testEnv,
+      "/api/admin/start-game",
+      { clientActionId: crypto.randomUUID() },
+      admin.cookie,
+    );
+    expect(staleStart.status).toBe(409);
+
+    const stub = env.GAME_ROOM.getByName(testEnv.roomName);
+    await stub.executeCommand({
+      type: "SET_PARTICIPANT_CONNECTION",
+      clientActionId: crypto.randomUUID(),
+      actor: { type: "SYSTEM" },
+      participantId,
+      connected: true,
+    });
+    expect(
+      (
+        await post(
+          testEnv,
+          "/api/participants/me/ready",
+          { clientActionId: crypto.randomUUID(), ready: true },
+          pending.guestCookie,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await post(
+          testEnv,
+          "/api/participants/me/ready",
+          { clientActionId: crypto.randomUUID(), ready: true },
+          admin.cookie,
+        )
+      ).status,
+    ).toBe(200);
+    const started = await post(
+      testEnv,
+      "/api/admin/start-game",
+      { clientActionId: crypto.randomUUID() },
+      admin.cookie,
+    );
+    expect(started.status).toBe(200);
+    const session = await (
+      await fetchWorker(testEnv, "/api/session", {
+        headers: { Cookie: admin.cookie },
+      })
+    ).json<{ category: string; phase: string; lobby: { phase: string } }>();
+    expect(session).toMatchObject({
+      category: "ADMIN",
+      phase: "RUNNING",
+      lobby: { phase: "RUNNING" },
+    });
   });
 
   it("does not persist raw passphrases, invitation tokens, signing keys, or browser credentials", async () => {

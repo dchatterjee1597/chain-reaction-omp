@@ -25,15 +25,33 @@ passwords are not accepted by this scheme.
 
 ## Browser credentials and cookies
 
-Opaque credentials contain 32 random bytes and an HMAC-SHA-256 signature:
+Opaque credentials contain a 32-byte pseudorandom secret and an
+HMAC-SHA-256 signature:
 
 `v1.<admin|guest|invitation>.<secret-base64url>.<signature-base64url>`
 
-The HMAC key is the base64url-encoded `SESSION_SIGNING_KEY`. SQL stores only a
-separate keyed lookup verifier, never the cookie credential. Administrator,
-guest, and invitation cookies use `__Host-` names, `Secure`, `HttpOnly`,
-`SameSite=Strict`, `Path=/`, no `Domain`, and lifetimes of 12 hours, 30 days,
-and 15 minutes respectively.
+The HMAC key is the base64url-encoded `SESSION_SIGNING_KEY`. Invitation
+exchange secrets remain independently random. Credential-bearing mutations
+derive their 32-byte secret with HMAC-SHA-256 so a lost response can be
+recovered without storing the raw cookie:
+
+- administrator login:
+  `chain-reaction:v1:admin-login-session:<clientActionId>`;
+- admission submission:
+  `chain-reaction:v1:admission-session:<clientActionId>`.
+
+These distinct contexts prevent a client action ID from producing the same
+secret across credential classes. The action ID itself is never used as a
+credential. SQL stores only the existing keyed lookup verifier, never the raw
+secret or signed cookie. A replay resolves that verifier to the original
+active, pending, approved, or denied session before any mutation or rate-limit
+charge. Expired or revoked replay records fail closed instead of creating a
+replacement identity. Reissued administrator cookies are limited to the
+original persisted session expiry.
+
+Administrator, guest, and invitation cookies use `__Host-` names, `Secure`,
+`HttpOnly`, `SameSite=Strict`, `Path=/`, no `Domain`, and maximum lifetimes of
+12 hours, 30 days, and 15 minutes respectively.
 
 ## Persisted rate limits
 

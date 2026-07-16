@@ -16,6 +16,8 @@ import {
   serializeSecureCookie,
 } from "../../src/server/security/cookies";
 import {
+  createAdministratorLoginCredential,
+  createAdmissionCredential,
   createSignedCredential,
   safelyEqualSecret,
   verifySignedCredential,
@@ -110,6 +112,31 @@ describe("Milestone 3 security primitives", () => {
     await expect(
       verifySignedCredential(created.credential, "ADMIN", SIGNING_KEY),
     ).resolves.toBeNull();
+  });
+
+  it("derives stable, domain-separated retry credentials without using the action ID as the secret", async () => {
+    const actionId = "retry-action-id";
+    const repeatedActionId = "different-retry-action-id";
+    const [admin, adminReplay, admission, anotherAdmin] = await Promise.all([
+      createAdministratorLoginCredential(actionId, SIGNING_KEY),
+      createAdministratorLoginCredential(actionId, SIGNING_KEY),
+      createAdmissionCredential(actionId, SIGNING_KEY),
+      createAdministratorLoginCredential(repeatedActionId, SIGNING_KEY),
+    ]);
+
+    expect(admin).not.toBeNull();
+    expect(adminReplay).toEqual(admin);
+    expect(admission).not.toBeNull();
+    expect(admission).not.toEqual(admin);
+    expect(anotherAdmin).not.toEqual(admin);
+    expect(admin?.credential).not.toContain(actionId);
+    expect(admin?.credential.split(".")[2]).toHaveLength(43);
+    await expect(
+      verifySignedCredential(admin?.credential ?? "", "ADMIN", SIGNING_KEY),
+    ).resolves.toBe(admin?.verifier);
+    await expect(
+      verifySignedCredential(admission?.credential ?? "", "GUEST", SIGNING_KEY),
+    ).resolves.toBe(admission?.verifier);
   });
 
   it("compares invitation secrets without depending on ordinary equality", async () => {

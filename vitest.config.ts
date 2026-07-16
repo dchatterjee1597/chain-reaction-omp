@@ -8,6 +8,7 @@ export default defineConfig({
     }),
   ],
   test: {
+    include: ["tests/engine/**/*.test.ts", "tests/server/**/*.test.ts"],
     coverage: {
       reporter: ["text", "html"],
     },

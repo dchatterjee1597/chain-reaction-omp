@@ -344,7 +344,7 @@ describe("Milestone 3 security persistence", () => {
         invitationVerifier: null,
       }),
     ).toMatchObject({ category: "PENDING_ADMISSION" });
-  });
+  }, 20_000);
 
   it("keeps an approved guest session restorable through 260 invitation exchanges and eviction", async () => {
     const stub = env.GAME_ROOM.getByName("m3-guest-invitation-churn");

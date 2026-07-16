@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.app.json",
+  "compilerOptions": {
+    "composite": true,
+    "types": ["vite/client", "vitest/globals", "node"]
+  },
+  "include": [
+    "./client/**/*.ts",
+    "./client/**/*.tsx",
+    "../src/client/**/*.ts",
+    "../src/client/**/*.tsx",
+    "../src/shared/**/*.ts"
+  ]
+}

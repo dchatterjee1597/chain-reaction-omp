@@ -103,7 +103,7 @@ Final validation:
 
 ## Milestone 3 — Authentication, invitation, admission, and reconnection
 
-Status: **corrective pass complete; awaiting renewed project-owner review**
+Status: **complete; corrective pass accepted by project owner**
 
 - [x] Re-read `SPEC.md`, `TASKS.md`, the accepted room/engine implementation, applicable Cloudflare skills, and current official Cloudflare Web Crypto, secrets, Durable Object SQLite, and Workers guidance.
 - [x] Confirm no Milestone 3 blocker or specification contradiction and preserve the accepted engine boundary and Wrangler Durable Object class migration.
@@ -149,10 +149,58 @@ Corrective-pass validation:
 
 ## Milestone 4 — Join and ready-lobby interfaces
 
-Status: **not started**
+Status: **complete; credential-retry corrective pass accepted by project owner**
 
-- Build the themed guest/admin states, participant roster, role selection, readiness, host-offline/room-full flows, and start prerequisites.
-- Add component and lobby-flow tests.
+- [x] Re-read the complete `SPEC.md`, `TASKS.md`, current repository state, accepted room/security boundaries, applicable Cloudflare skills, and current official Cloudflare React/Workers/Durable Objects guidance.
+- [x] Confirm there is no Milestone 4 blocker or specification contradiction and that HTTP login/polling must not alter authoritative WebSocket presence.
+- [x] Add only the exact-pinned, minimal React component-test dependencies required for accessible UI behaviour tests (`@testing-library/react` 16.3.2 and `jsdom` 29.1.1).
+- [x] Extend role-appropriate session summaries with a runtime-validatable sanitized lobby snapshot, connected status, current participant identity, and authoritative prerequisite results.
+- [x] Add cookie-derived same-origin HTTP commands for the current participant's lobby role/readiness and administrator Start Game, preserving room-domain idempotency and server-side revalidation.
+- [x] Replace the placeholder client with focused routing, API validation/client, session bootstrap, temporary polling, shared components, admin, join, lobby, and preview boundaries.
+- [x] Implement the dark accessible landing, administrator login/management, invitation/admission states, ready lobby, exact prerequisite checklist, destructive guest-removal dialog, and minimal RUNNING/FINISHED handoff screens.
+- [x] Add the development-only static `/__ui-preview` route with no credentials, network mutations, or production routing exposure.
+- [x] Add comprehensive component, polling, runtime-validation, HTTP authorization/sanitization, Durable Object wrapper, and regression tests while preserving all 157 accepted tests.
+- [x] Run every requested validation, visually inspect the local preview and direct protected joining shell, remove `worker-startup.cpuprofile`, record exact results, and stop for project-owner review before Milestone 5.
+
+Validation recorded on 2026-07-16:
+
+- `git diff --check`: passed.
+- `npm run typecheck`: passed; Wrangler-generated types are current and all TypeScript projects compile.
+- `npm run lint`: passed with zero warnings.
+- `npm run format:check`: passed.
+- `npm test`: 17 files passed, 193 tests passed (155 Worker/domain tests and 38 client tests).
+- `npm run build`: passed for the Worker and client production environments.
+- `npm run check`: passed, including its repeated type-check, lint, format, 193-test, and production-build stages.
+- `npx wrangler check startup`: passed; the generated `worker-startup.cpuprofile` was inspected as diagnostic output and removed.
+- `npm audit`: passed with 0 vulnerabilities.
+- Expected missing-local-secret warnings remain because no real secrets were generated, written, uploaded, or configured.
+- No commit, push, deployment, secret operation, remote resource operation, or Milestone 5 work was performed.
+
+Deliberately deferred: production WebSocket synchronization and presence/liveness, single-controlling-tab enforcement, the main game board, orb rendering, cascade animations, End Game, Return to Lobby, exceptional outcome dialogs, and deployment.
+
+Focused credential-retry corrective pass:
+
+- [x] Re-read the complete authoritative `SPEC.md`, `TASKS.md`, current security/session implementation, applicable Cloudflare skills, and current official Workers Web Crypto and Durable Objects idempotency guidance.
+- [x] Confirm no specification change is required: the correction strengthens the existing opaque-session and durable `clientActionId` requirements without changing product behaviour.
+- [x] Add domain-separated HMAC-derived administrator-login and admission credentials while retaining random invitation-exchange credentials and verifier-only persistence.
+- [x] Make successful administrator login replay the same durable session and bounded original expiry across Durable Object eviction.
+- [x] Make a lost admission response recoverable from the original invitation cookie and action ID across pending, accepted, denied, expired, and revoked states without duplicate persistence or rate-limit consumption.
+- [x] Add permanent HTTP, SQL-integrity, rate-limit, altered-payload, and eviction/reconstruction regression tests while retaining all 193 accepted tests and UI behaviour.
+- [x] Update the security design documentation, run every requested validation, remove `worker-startup.cpuprofile`, and stop for renewed project-owner review before Milestone 5.
+
+Corrective-pass validation recorded on 2026-07-16:
+
+- `git diff --check`: passed.
+- `npm run typecheck`: passed; Wrangler-generated types remain current and all TypeScript projects compile.
+- `npm run lint`: passed with zero warnings.
+- `npm run format:check`: passed.
+- `npm test`: 17 files passed, 200 tests passed (162 Worker/domain tests and 38 client tests).
+- `npm run build`: passed for both Worker and client production environments.
+- `npm run check`: passed, including its repeated type-check, lint, format, 200-test, and production-build stages.
+- `npx wrangler check startup`: passed; the 566-byte profile contained three nodes and three samples with timing data, was inspected, and `worker-startup.cpuprofile` was removed.
+- `npm audit`: passed with 0 vulnerabilities.
+- Expected missing-local-secret warnings remain because no real secrets were generated, written, uploaded, or configured.
+- No specification, dependency, schema, engine, UI, WebSocket, deployment, secret, remote-resource, commit, or push changes were made during this corrective pass.
 
 ## Milestone 5 — WebSocket synchronization and presence
 

@@ -39,6 +39,7 @@ export default tseslint.config(
           "./tsconfig.worker.json",
           "./tsconfig.node.json",
           "./tests/tsconfig.json",
+          "./tests/tsconfig.client.json",
         ],
         tsconfigRootDir: import.meta.dirname,
       },

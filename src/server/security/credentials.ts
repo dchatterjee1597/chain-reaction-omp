@@ -11,6 +11,8 @@ export type CredentialKind = "ADMIN" | "GUEST" | "INVITATION";
 const CREDENTIAL_VERSION = "v1";
 const CREDENTIAL_ENTROPY_BYTES = 32;
 const SIGNING_KEY_MINIMUM_BYTES = 32;
+const ADMIN_LOGIN_SESSION_CONTEXT = "chain-reaction:v1:admin-login-session";
+const ADMISSION_SESSION_CONTEXT = "chain-reaction:v1:admission-session";
 
 async function importSigningKey(encodedKey: string): Promise<CryptoKey | null> {
   const keyBytes = decodeBase64Url(encodedKey);
@@ -32,6 +34,36 @@ async function hmac(key: CryptoKey, value: string): Promise<Uint8Array> {
   );
 }
 
+async function createCredentialFromSecret(
+  kind: CredentialKind,
+  secretBytes: Uint8Array,
+  key: CryptoKey,
+): Promise<Readonly<{ credential: string; verifier: string }>> {
+  const secret = encodeBase64Url(secretBytes);
+  const unsigned = `${CREDENTIAL_VERSION}.${kind.toLowerCase()}.${secret}`;
+  const signature = encodeBase64Url(await hmac(key, `cookie:${unsigned}`));
+  const credential = `${unsigned}.${signature}`;
+  const verifier = encodeBase64Url(await hmac(key, `lookup:${credential}`));
+  return { credential, verifier };
+}
+
+async function createRecoverableCredential(
+  kind: "ADMIN" | "GUEST",
+  context: string,
+  clientActionId: string,
+  encodedSigningKey: string,
+): Promise<Readonly<{ credential: string; verifier: string }> | null> {
+  if (clientActionId.length < 1 || clientActionId.length > 128) {
+    return null;
+  }
+  const key = await importSigningKey(encodedSigningKey);
+  if (key === null) {
+    return null;
+  }
+  const secretBytes = await hmac(key, `${context}:${clientActionId}`);
+  return createCredentialFromSecret(kind, secretBytes, key);
+}
+
 export async function createSignedCredential(
   kind: CredentialKind,
   encodedSigningKey: string,
@@ -40,12 +72,35 @@ export async function createSignedCredential(
   if (key === null) {
     return null;
   }
-  const secret = encodeBase64Url(secureRandomBytes(CREDENTIAL_ENTROPY_BYTES));
-  const unsigned = `${CREDENTIAL_VERSION}.${kind.toLowerCase()}.${secret}`;
-  const signature = encodeBase64Url(await hmac(key, `cookie:${unsigned}`));
-  const credential = `${unsigned}.${signature}`;
-  const verifier = encodeBase64Url(await hmac(key, `lookup:${credential}`));
-  return { credential, verifier };
+  return createCredentialFromSecret(
+    kind,
+    secureRandomBytes(CREDENTIAL_ENTROPY_BYTES),
+    key,
+  );
+}
+
+export function createAdministratorLoginCredential(
+  clientActionId: string,
+  encodedSigningKey: string,
+): Promise<Readonly<{ credential: string; verifier: string }> | null> {
+  return createRecoverableCredential(
+    "ADMIN",
+    ADMIN_LOGIN_SESSION_CONTEXT,
+    clientActionId,
+    encodedSigningKey,
+  );
+}
+
+export function createAdmissionCredential(
+  clientActionId: string,
+  encodedSigningKey: string,
+): Promise<Readonly<{ credential: string; verifier: string }> | null> {
+  return createRecoverableCredential(
+    "GUEST",
+    ADMISSION_SESSION_CONTEXT,
+    clientActionId,
+    encodedSigningKey,
+  );
 }
 
 export async function verifySignedCredential(

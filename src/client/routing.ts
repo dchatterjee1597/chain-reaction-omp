@@ -1,24 +1,24 @@
-export type PlaceholderRoute =
-  "landing" | "admin" | "join" | "invite" | "not-found";
+export type AppRoute =
+  "landing" | "admin" | "join" | "ui-preview" | "not-found";
 
-const INVITE_ROUTE = /^\/join\/[^/]+\/?$/u;
-
-export function resolvePlaceholderRoute(pathname: string): PlaceholderRoute {
+export function resolveAppRoute(
+  pathname: string,
+  isDevelopment: boolean,
+): AppRoute {
   if (pathname === "/" || pathname === "") {
     return "landing";
   }
-
   if (pathname === "/admin" || pathname === "/admin/") {
     return "admin";
   }
-
   if (pathname === "/join" || pathname === "/join/") {
     return "join";
   }
-
-  if (INVITE_ROUTE.test(pathname)) {
-    return "invite";
+  if (
+    isDevelopment &&
+    (pathname === "/__ui-preview" || pathname === "/__ui-preview/")
+  ) {
+    return "ui-preview";
   }
-
   return "not-found";
 }
