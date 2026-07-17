@@ -816,7 +816,13 @@ input::placeholder {
   background: var(--player-colour);
 }
 
+.game-board-stage {
+  position: relative;
+  isolation: isolate;
+}
+
 .game-cell {
+  position: relative;
   display: grid;
   min-width: 0;
   padding: 0;
@@ -826,6 +832,7 @@ input::placeholder {
   place-items: center;
   color: var(--text);
   background: #0c1222;
+  overflow: visible;
 }
 
 .game-cell:disabled {
@@ -844,24 +851,429 @@ input::placeholder {
   outline-offset: -4px;
 }
 
-.game-cell__count {
+.game-board__cascade-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.game-cell__accessible-count {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.orb-formation {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 72%;
+  max-width: 3.9rem;
+  aspect-ratio: 1;
+  pointer-events: none;
+  transform-style: preserve-3d;
+}
+
+.orb-sphere {
+  position: absolute;
+  display: block;
+  width: 52%;
+  aspect-ratio: 1;
+  border: 1px solid color-mix(in srgb, var(--orb-colour) 72%, white);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 31% 27%,
+    color-mix(in srgb, var(--orb-colour) 42%, white) 0 8%,
+    var(--orb-colour) 34%,
+    color-mix(in srgb, var(--orb-colour) 58%, #07101e) 72%,
+    #07101e 112%
+  );
+  box-shadow:
+    inset -0.18rem -0.22rem 0.45rem rgb(0 0 0 / 32%),
+    0 0.14rem 0.3rem rgb(0 0 0 / 35%);
+}
+
+.orb-formation--one {
+  width: 55%;
+  max-width: 3rem;
+}
+
+.orb-formation--one .orb-sphere {
+  inset: 10%;
+  width: 80%;
+}
+
+.orb-formation--two,
+.orb-formation--three {
+  perspective: 11rem;
+  perspective-origin: 50% 50%;
+}
+
+.orb-motion {
+  position: absolute;
+  inset: 0;
+  display: block;
+  transform-style: preserve-3d;
+  animation-duration: var(--orb-motion-cycle);
+  animation-timing-function: ease-in-out;
+  animation-delay: var(--orb-motion-delay);
+  animation-iteration-count: infinite;
+  will-change: transform, filter;
+}
+
+.orb-motion .orb-sphere {
+  top: 24%;
+  left: 24%;
+  backface-visibility: hidden;
+}
+
+.orb-formation--two .orb-motion--two-a {
+  --orb-static-transform: translate3d(-4%, -1%, 2px) scale(1.01);
+
+  animation-name: orb-two-path-a;
+}
+
+.orb-formation--two .orb-motion--two-b {
+  --orb-static-transform: translate3d(4%, 1%, -2px) scale(0.99);
+
+  animation-name: orb-two-path-b;
+}
+
+.orb-formation--two .orb-motion--two-a .orb-sphere {
+  left: 12%;
+}
+
+.orb-formation--two .orb-motion--two-b .orb-sphere {
+  left: 36%;
+}
+
+.orb-formation--three .orb-motion .orb-sphere {
+  top: 26%;
+  left: 26%;
+  width: 48%;
+}
+
+.orb-formation--three .orb-motion--three-a {
+  --orb-static-transform: translate3d(0, -4%, 3px) scale(1.02);
+
+  animation-name: orb-three-path-a;
+}
+
+.orb-formation--three .orb-motion--three-b {
+  --orb-static-transform: translate3d(-4%, 3%, -2px) scale(0.98);
+
+  animation-name: orb-three-path-b;
+}
+
+.orb-formation--three .orb-motion--three-c {
+  --orb-static-transform: translate3d(4%, 3%, 0) scale(1);
+
+  animation-name: orb-three-path-c;
+}
+
+.orb-formation--three .orb-motion--three-a .orb-sphere {
+  top: 10%;
+}
+
+.orb-formation--three .orb-motion--three-b .orb-sphere {
+  top: 32%;
+  left: 12%;
+}
+
+.orb-formation--three .orb-motion--three-c .orb-sphere {
+  top: 32%;
+  left: 40%;
+}
+
+.orb-formation--stopped .orb-motion {
+  animation: none;
+  filter: none;
+  transform: var(--orb-static-transform);
+  will-change: auto;
+}
+
+.orb-formation--critical {
+  animation: critical-source-pulse 50ms ease-out both;
+}
+
+.orb-formation--critical .orb-sphere {
+  width: 45%;
+}
+
+.orb-formation--critical .orb-sphere--1 {
+  top: 1%;
+  left: 28%;
+}
+
+.orb-formation--critical .orb-sphere--2 {
+  top: 29%;
+  right: 1%;
+}
+
+.orb-formation--critical .orb-sphere--3 {
+  bottom: 1%;
+  left: 28%;
+}
+
+.orb-formation--critical .orb-sphere--4 {
+  top: 29%;
+  left: 1%;
+}
+
+.orb-formation--critical-2 .orb-sphere--1 {
+  top: 28%;
+  left: 5%;
+}
+
+.orb-formation--critical-2 .orb-sphere--2 {
+  top: 28%;
+  right: 5%;
+}
+
+.orb-formation--critical-3 .orb-sphere--1 {
+  top: 3%;
+  left: 28%;
+}
+
+.orb-formation--critical-3 .orb-sphere--2 {
+  top: 42%;
+  right: 4%;
+}
+
+.orb-formation--critical-3 .orb-sphere--3 {
+  top: 42%;
+  left: 4%;
+}
+
+.orb-formation--fallback {
   display: grid;
-  width: clamp(1.2rem, 3.2vw, 2.25rem);
-  height: clamp(1.2rem, 3.2vw, 2.25rem);
+  width: 55%;
   place-items: center;
-  border: 2px solid var(--player-colour);
+  border: 2px solid var(--orb-colour);
   border-radius: 50%;
   color: #ffffff;
-  background: color-mix(in srgb, var(--player-colour) 35%, #0c1222);
-  font-size: clamp(0.72rem, 1.4vw, 1rem);
+  background: color-mix(in srgb, var(--orb-colour) 30%, #0c1222);
+}
+
+.orb-formation__fallback-marker {
+  font-size: clamp(0.65rem, 1.2vw, 0.9rem);
   font-weight: 850;
-  line-height: 1;
+}
+
+.cascade-overlay {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  display: grid;
+  grid-template-rows: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+  gap: 1px;
+  padding: 4px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.cascade-traveller {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  animation: cascade-travel var(--travel-duration) linear both;
+}
+
+.cascade-traveller .orb-sphere {
+  position: relative;
+  width: 43%;
+}
+
+@keyframes orb-two-path-a {
+  0%,
+  100% {
+    filter: brightness(1.06);
+    transform: translate3d(-19%, -7%, 16px) scale(1.055)
+      rotate3d(0.35, 1, 0.2, -7deg);
+  }
+
+  24% {
+    filter: brightness(0.97);
+    transform: translate3d(-3%, -18%, -4px) scale(0.97)
+      rotate3d(1, 0.25, 0.2, 5deg);
+  }
+
+  51% {
+    filter: brightness(0.9);
+    transform: translate3d(19%, 7%, -16px) scale(0.92)
+      rotate3d(0.2, 1, 0.4, 8deg);
+  }
+
+  77% {
+    filter: brightness(1.01);
+    transform: translate3d(3%, 17%, 6px) scale(1.015)
+      rotate3d(1, 0.2, 0.35, -5deg);
+  }
+}
+
+@keyframes orb-two-path-b {
+  0%,
+  100% {
+    filter: brightness(0.91);
+    transform: translate3d(17%, 8%, -15px) scale(0.925)
+      rotate3d(0.25, 1, 0.25, 7deg);
+  }
+
+  27% {
+    filter: brightness(1.02);
+    transform: translate3d(5%, 18%, 7px) scale(1.02)
+      rotate3d(1, 0.2, 0.3, -5deg);
+  }
+
+  53% {
+    filter: brightness(1.07);
+    transform: translate3d(-18%, -6%, 17px) scale(1.06)
+      rotate3d(0.25, 1, 0.2, -8deg);
+  }
+
+  79% {
+    filter: brightness(0.96);
+    transform: translate3d(-5%, -17%, -5px) scale(0.965)
+      rotate3d(1, 0.25, 0.4, 5deg);
+  }
+}
+
+@keyframes orb-three-path-a {
+  0%,
+  100% {
+    filter: brightness(1.07);
+    transform: translate3d(-17%, -5%, 17px) scale(1.06)
+      rotate3d(0.3, 1, 0.2, -8deg);
+  }
+
+  33% {
+    filter: brightness(0.96);
+    transform: translate3d(12%, -17%, -6px) scale(0.965)
+      rotate3d(1, 0.25, 0.35, 6deg);
+  }
+
+  66% {
+    filter: brightness(0.9);
+    transform: translate3d(9%, 17%, -15px) scale(0.92)
+      rotate3d(0.2, 1, 0.45, 9deg);
+  }
+}
+
+@keyframes orb-three-path-b {
+  0%,
+  100% {
+    filter: brightness(0.91);
+    transform: translate3d(16%, -10%, -14px) scale(0.925)
+      rotate3d(0.2, 1, 0.3, 8deg);
+  }
+
+  34% {
+    filter: brightness(1.07);
+    transform: translate3d(8%, 17%, 18px) scale(1.065)
+      rotate3d(1, 0.2, 0.3, -7deg);
+  }
+
+  67% {
+    filter: brightness(0.97);
+    transform: translate3d(-18%, -1%, -4px) scale(0.975)
+      rotate3d(0.3, 1, 0.25, -5deg);
+  }
+}
+
+@keyframes orb-three-path-c {
+  0%,
+  100% {
+    filter: brightness(0.97);
+    transform: translate3d(1%, 17%, -3px) scale(0.98)
+      rotate3d(1, 0.3, 0.2, -4deg);
+  }
+
+  32% {
+    filter: brightness(0.9);
+    transform: translate3d(-18%, 0, -14px) scale(0.925)
+      rotate3d(0.25, 1, 0.3, 8deg);
+  }
+
+  65% {
+    filter: brightness(1.08);
+    transform: translate3d(11%, -17%, 19px) scale(1.07)
+      rotate3d(1, 0.2, 0.35, 7deg);
+  }
+}
+
+@keyframes critical-source-pulse {
+  50% {
+    filter: brightness(1.22);
+    transform: scale(1.08);
+  }
+}
+
+@keyframes cascade-travel {
+  to {
+    transform: translate(var(--travel-x), var(--travel-y));
+  }
 }
 
 .preview-game-list {
   display: grid;
   gap: 1.5rem;
   margin: 1.5rem 0;
+}
+
+.preview-orb-gallery {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1.35fr) repeat(5, minmax(6.5rem, 1fr));
+  gap: 1rem;
+  align-items: center;
+  padding: 1.25rem;
+  margin: 1.5rem 0;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: #0e1425;
+}
+
+.preview-orb-swatch {
+  display: grid;
+  min-height: 8rem;
+  place-items: center;
+  padding: 0.75rem;
+  border: 1px solid #293552;
+  border-radius: 0.65rem;
+  color: var(--muted);
+  text-align: center;
+  background: #0c1222;
+}
+
+.preview-orb-swatch .orb-formation {
+  width: 4.5rem;
+}
+
+.preview-cascade-list {
+  display: grid;
+  gap: 1.5rem;
+  margin: 1.5rem 0;
+}
+
+.preview-fixture-heading {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.preview-fixture-heading h2 {
+  margin: 0;
 }
 
 .preview-game-fixture {
@@ -905,6 +1317,14 @@ input::placeholder {
   .game-board-panel {
     padding: 0.85rem;
   }
+
+  .preview-orb-gallery {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .preview-orb-gallery > :first-child {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 899px), (max-height: 559px) {
@@ -934,5 +1354,17 @@ input::placeholder {
   *::after {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .orb-motion {
+    animation: none !important;
+    filter: none !important;
+    transform: var(--orb-static-transform) !important;
+    will-change: auto;
+  }
+
+  .orb-formation--critical,
+  .cascade-traveller {
+    animation-duration: 0.01ms !important;
   }
 }

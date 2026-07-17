@@ -327,20 +327,31 @@ describe("ready lobby presentation and actions", () => {
   it("uses only validated colour custom properties and keeps the preview network-free", () => {
     const fetchMock = vi.fn();
     const webSocketMock = vi.fn();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const consoleWarning = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
     vi.stubGlobal("fetch", fetchMock);
     vi.stubGlobal("WebSocket", webSocketMock);
     const { container } = render(<UiPreviewPage />);
     const styled = [...container.querySelectorAll<HTMLElement>("[style]")];
     expect(styled.length).toBeGreaterThan(0);
     expect(
-      styled.every((element) =>
-        /^--player-colour: #[0-9A-F]{6};$/u.test(
-          element.getAttribute("style") ?? "",
-        ),
-      ),
+      styled.every((element) => {
+        const style = element.getAttribute("style") ?? "";
+        const colours = [
+          ...style.matchAll(/--(?:player|orb)-colour: ([^;]+);/gu),
+        ];
+        return (
+          !/url|javascript/iu.test(style) &&
+          colours.every((match) => /^#[0-9A-F]{6}$/u.test(match[1] ?? ""))
+        );
+      }),
     ).toBe(true);
     expect(
-      screen.getByRole("heading", { name: "Milestone 6 UI preview" }),
+      screen.getByRole("heading", { name: "Milestone 7 UI preview" }),
     ).toBeTruthy();
     expect(
       screen.getByRole("heading", { name: "Active player’s turn" }),
@@ -354,6 +365,30 @@ describe("ready lobby presentation and actions", () => {
     expect(
       screen.getByRole("heading", { name: "Finished board" }),
     ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Orb gallery" })).toBeTruthy();
+    expect(screen.getByText("One blue orb — stationary")).toBeTruthy();
+    expect(screen.getByText("Two green orbs — pseudo-3D")).toBeTruthy();
+    expect(screen.getByText("Three coral orbs — pseudo-3D")).toBeTruthy();
+    expect(screen.getByText("Two orange orbs — reduced motion")).toBeTruthy();
+    expect(screen.getByText("Three violet orbs — reduced motion")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Concurrent-source wave" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", {
+        name: "Representative two-wave repeated-source cascade",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", {
+        name: "Decisive wave stops before later data",
+      }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Replay" })).toHaveLength(4);
+    const firstReplay = screen.getAllByRole("button", { name: "Replay" })[0];
+    if (firstReplay !== undefined) {
+      fireEvent.click(firstReplay);
+    }
     const availableCell = container.querySelector<HTMLButtonElement>(
       "[data-game-cell]:not(:disabled)",
     );
@@ -368,6 +403,10 @@ describe("ready lobby presentation and actions", () => {
       name: "End the current game for everyone?",
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "End Game" }));
+    expect(consoleError).not.toHaveBeenCalled();
+    expect(consoleWarning).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+    consoleWarning.mockRestore();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(webSocketMock).not.toHaveBeenCalled();
   });

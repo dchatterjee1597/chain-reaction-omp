@@ -16,6 +16,9 @@ import type {
 } from "../transport/realtime-transport";
 import { GameBoard } from "./game-board";
 import { MatchSidebar } from "./match-sidebar";
+import type { MovePresentationInput } from "./presentation";
+import { useCascadePresentation } from "./use-cascade-presentation";
+import { useReducedMotion } from "./use-reduced-motion";
 
 type GameSnapshot = AdministratorSnapshot | GuestSnapshot;
 type ActionResult = Extract<
@@ -45,6 +48,11 @@ export type GameController = Readonly<{
   sendAction: (action: ClientAction) => boolean;
 }>;
 
+type PresentationOptions = Readonly<{
+  movePresentation?: MovePresentationInput | null;
+  reducedMotionOverride?: boolean;
+}>;
+
 export function GameLoadingView({ username }: Readonly<{ username: string }>) {
   return (
     <PageLayout
@@ -65,8 +73,14 @@ export function GameView({
   connectionState,
   synchronizationState,
   lastActionResult,
+  movePresentation,
   sendAction,
-}: Readonly<{ snapshot: GameSnapshot } & GameController>) {
+}: Readonly<
+  {
+    snapshot: GameSnapshot;
+    movePresentation: MovePresentationInput | null;
+  } & GameController
+>) {
   return (
     <main className="game-page-shell">
       <header className="game-page-header">
@@ -83,6 +97,7 @@ export function GameView({
         connectionState={connectionState}
         synchronizationState={synchronizationState}
         lastActionResult={lastActionResult}
+        movePresentation={movePresentation}
         sendAction={sendAction}
       />
       <AppFooter />
@@ -95,19 +110,37 @@ export function GameInterface({
   connectionState,
   synchronizationState,
   lastActionResult,
+  movePresentation = null,
+  reducedMotionOverride,
   sendAction,
-}: Readonly<{ snapshot: GameSnapshot } & GameController>) {
+}: Readonly<
+  { snapshot: GameSnapshot } & GameController & PresentationOptions
+>) {
   const match = snapshot.match;
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(
     null,
   );
   const [confirmEndGame, setConfirmEndGame] = useState(false);
+  const [
+    presentationCancellationGeneration,
+    setPresentationCancellationGeneration,
+  ] = useState(0);
+  const transportSafe =
+    connectionState === "CONNECTED" && synchronizationState === "SYNCHRONIZED";
+  const reducedMotion = useReducedMotion(reducedMotionOverride);
+  const presentation = useCascadePresentation({
+    authoritativeBoard: match?.board ?? [],
+    matchId: match?.matchId ?? "",
+    roomRevision: snapshot.lobby.roomRevision,
+    input: movePresentation,
+    healthy: transportSafe,
+    reducedMotion,
+    cancellationGeneration: presentationCancellationGeneration,
+  });
   const boardKey = useMemo(
     () => JSON.stringify(match?.board ?? null),
     [match?.board],
   );
-  const transportSafe =
-    connectionState === "CONNECTED" && synchronizationState === "SYNCHRONIZED";
   const pendingRejected =
     pendingAction !== null &&
     lastActionResult?.type === "ACTION_REJECTED" &&
@@ -152,7 +185,8 @@ export function GameInterface({
     localPlayer !== undefined &&
     !localPlayer.eliminated &&
     localPlayer.participantId === currentPlayer.participantId &&
-    activePendingAction === null;
+    activePendingAction === null &&
+    !presentation.active;
   const statusText = getMatchStatus({
     snapshot,
     currentPlayer,
@@ -161,6 +195,7 @@ export function GameInterface({
     connectionState,
     synchronizationState,
     pendingAction: activePendingAction,
+    presentationActive: presentation.active,
   });
 
   const placeOrb = (row: number, column: number): void => {
@@ -216,6 +251,7 @@ export function GameInterface({
         turnNumber: match.turnNumber,
       },
     };
+    setPresentationCancellationGeneration((generation) => generation + 1);
     if (sendAction(action)) {
       setPendingAction({
         type: "ADMIN_END_GAME",
@@ -238,11 +274,21 @@ export function GameInterface({
         }}
       />
       <GameBoard
-        board={match.board}
+        board={presentation.displayedBoard}
         players={match.players}
         localParticipantId={snapshot.participant.id}
-        inputAvailable={localCanTakeTurn}
+        inputAvailable={localCanTakeTurn && !presentation.active}
         wireframeColour={currentPlayer.colour}
+        criticalSourceKeys={presentation.criticalSourceKeys}
+        travellers={presentation.travellers}
+        travelMs={presentation.travelMs}
+        cascadeStatus={
+          presentation.active && presentation.waveIndex !== null
+            ? `Resolving cascade wave ${String(presentation.waveIndex + 1)} of ${String(presentation.totalWaves)}.`
+            : null
+        }
+        motionStopped={reducedMotion || snapshot.lobby.phase === "FINISHED"}
+        presentationPhase={presentation.phase}
         onActivate={placeOrb}
       />
       {confirmEndGame && transportSafe && !pendingRejected ? (
@@ -270,6 +316,7 @@ function getMatchStatus({
   connectionState,
   synchronizationState,
   pendingAction,
+  presentationActive,
 }: Readonly<{
   snapshot: GameSnapshot;
   currentPlayer: NonNullable<GameSnapshot["match"]>["players"][number];
@@ -279,6 +326,7 @@ function getMatchStatus({
   connectionState: RealtimeConnectionState | null;
   synchronizationState: RealtimeSynchronizationState | null;
   pendingAction: PendingAction | null;
+  presentationActive: boolean;
 }>): string {
   const match = snapshot.match;
   if (match === null) {
@@ -310,7 +358,7 @@ function getMatchStatus({
   if (!snapshot.lobby.adminConnected) {
     return "Game paused — waiting for the administrator to reconnect.";
   }
-  if (match.substate === "RESOLVING_CASCADE") {
+  if (match.substate === "RESOLVING_CASCADE" || presentationActive) {
     return `Resolving ${currentPlayer.usernameAtStart}’s move…`;
   }
   if (!currentPlayerConnected) {

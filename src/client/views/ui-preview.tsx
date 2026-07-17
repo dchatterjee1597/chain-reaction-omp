@@ -1,15 +1,21 @@
+import { useState } from "react";
+
 import type { LobbySnapshot } from "../api/types";
 import { PageLayout, SectionCard } from "../components/layout";
 import { StatusBanner } from "../components/status";
 import { GameInterface } from "../game/game-view";
+import { OrbFormation } from "../game/orb-formation";
+import type { MovePresentationInput } from "../game/presentation";
 import { LobbyView } from "../lobby/lobby-view";
 import type {
   AdministratorSnapshot,
   GuestSnapshot,
   ProtocolBoard,
+  ProtocolCascadeWave,
   PublicMatchParticipant,
   PublicParticipant,
 } from "../../shared/protocol";
+import { PROTOCOL_VERSION } from "../../shared/protocol";
 
 const PREVIEW_ROSTER: readonly PublicParticipant[] = [
   {
@@ -132,6 +138,9 @@ type PreviewOptions = Readonly<{
   substate?: "AWAITING_INPUT" | "RESOLVING_CASCADE";
   phase?: "RUNNING" | "FINISHED";
   adminConnected?: boolean;
+  board?: ProtocolBoard;
+  matchId?: string;
+  roomRevision?: number;
 }>;
 
 function previewGameSnapshot(
@@ -149,6 +158,7 @@ function previewGameSnapshot(
     participant,
     lobby: {
       ...PREVIEW_LOBBY,
+      roomRevision: options.roomRevision ?? PREVIEW_LOBBY.roomRevision,
       phase: options.phase ?? "RUNNING",
       currentParticipantId,
       adminConnected: options.adminConnected ?? true,
@@ -160,8 +170,10 @@ function previewGameSnapshot(
           : PREVIEW_ROSTER,
     },
     match: {
-      matchId: `preview-match-${currentParticipantId}-${String(options.currentTurnOrderIndex ?? 0)}-${options.substate ?? "AWAITING_INPUT"}`,
-      board: previewBoard(),
+      matchId:
+        options.matchId ??
+        `preview-match-${currentParticipantId}-${String(options.currentTurnOrderIndex ?? 0)}-${options.substate ?? "AWAITING_INPUT"}`,
+      board: options.board ?? previewBoard(),
       players: PREVIEW_PLAYERS,
       currentTurnOrderIndex: options.currentTurnOrderIndex ?? 0,
       turnNumber: 12,
@@ -231,8 +243,8 @@ export function UiPreviewPage() {
   return (
     <PageLayout
       eyebrow="Development only"
-      title="Milestone 6 UI preview"
-      description="Static fictional fixtures only. Preview actions have no network controller and cannot mutate the room."
+      title="Milestone 7 UI preview"
+      description="Fictional socket-free fixtures using the production orb and cascade components. Replay controls mutate local preview state only."
       wide
     >
       <div className="preview-grid">
@@ -251,6 +263,74 @@ export function UiPreviewPage() {
           </StatusBanner>
         </SectionCard>
       </div>
+
+      <section
+        className="preview-orb-gallery"
+        aria-labelledby="orb-gallery-title"
+      >
+        <div>
+          <p className="eyebrow">Stable formations</p>
+          <h2 id="orb-gallery-title">Orb gallery</h2>
+        </div>
+        {[
+          {
+            label: "One blue orb — stationary",
+            count: 1,
+            colour: "#3B82F6",
+            motionStopped: false,
+          },
+          {
+            label: "Two green orbs — pseudo-3D",
+            count: 2,
+            colour: "#22C55E",
+            motionStopped: false,
+          },
+          {
+            label: "Three coral orbs — pseudo-3D",
+            count: 3,
+            colour: "#FF5D73",
+            motionStopped: false,
+          },
+          {
+            label: "Two orange orbs — reduced motion",
+            count: 2,
+            colour: "#FB923C",
+            motionStopped: true,
+          },
+          {
+            label: "Three violet orbs — reduced motion",
+            count: 3,
+            colour: "#A855F7",
+            motionStopped: true,
+          },
+        ].map(({ label, count, colour, motionStopped }) => (
+          <div className="preview-orb-swatch" key={label}>
+            <OrbFormation
+              count={count}
+              colour={colour}
+              motionStopped={motionStopped}
+            />
+            <span>{label}</span>
+          </div>
+        ))}
+      </section>
+
+      <section className="preview-cascade-list" aria-label="Cascade fixtures">
+        <CascadePreview
+          title="Representative two-wave repeated-source cascade"
+          kind="repeated"
+        />
+        <CascadePreview title="Concurrent-source wave" kind="concurrent" />
+        <CascadePreview
+          title="Decisive wave stops before later data"
+          kind="decisive"
+        />
+        <CascadePreview
+          title="Reduced-motion cascade"
+          kind="repeated"
+          reducedMotion
+        />
+      </section>
 
       <section className="preview-game-list" aria-label="Game fixtures">
         {GAME_PREVIEWS.map(({ title, snapshot }) => (
@@ -276,4 +356,180 @@ export function UiPreviewPage() {
       />
     </PageLayout>
   );
+}
+
+type CascadePreviewKind = "repeated" | "concurrent" | "decisive";
+
+function CascadePreview({
+  title,
+  kind,
+  reducedMotion = false,
+}: Readonly<{
+  title: string;
+  kind: CascadePreviewKind;
+  reducedMotion?: boolean;
+}>) {
+  const [replay, setReplay] = useState(0);
+  const fixture = previewCascade(kind);
+  const roomRevision = 70 + replay;
+  const matchId = `preview-cascade-${kind}`;
+  const snapshot = previewGameSnapshot({
+    substate: "RESOLVING_CASCADE",
+    board: fixture.finalBoard,
+    matchId,
+    roomRevision,
+  });
+  if (snapshot.match === null) return null;
+  const input: MovePresentationInput = {
+    event: {
+      protocolVersion: PROTOCOL_VERSION,
+      type: "MOVE_RESOLUTION",
+      roomRevision,
+      matchId,
+      payload: {
+        moveId: `preview-${kind}-move-${String(replay)}`,
+        actingParticipantId: "preview-admin",
+        turnNumber: snapshot.match.turnNumber,
+        waves: fixture.waves,
+        match: snapshot.match,
+      },
+    },
+    startingBoard: fixture.startingBoard,
+    matchId,
+    roomRevision,
+    localSequence: replay + 1,
+  };
+  return (
+    <article className="preview-game-fixture">
+      <div className="preview-fixture-heading">
+        <h2>{title}</h2>
+        <button
+          className="button button--secondary"
+          type="button"
+          onClick={() => {
+            setReplay((value) => value + 1);
+          }}
+        >
+          Replay
+        </button>
+      </div>
+      <GameInterface
+        snapshot={snapshot}
+        connectionState="CONNECTED"
+        synchronizationState="SYNCHRONIZED"
+        lastActionResult={null}
+        movePresentation={input}
+        reducedMotionOverride={reducedMotion}
+        sendAction={() => false}
+      />
+    </article>
+  );
+}
+
+function previewCascade(kind: CascadePreviewKind): Readonly<{
+  startingBoard: ProtocolBoard;
+  waves: readonly ProtocolCascadeWave[];
+  finalBoard: ProtocolBoard;
+}> {
+  if (kind === "concurrent") {
+    const startingBoard = blankPreviewBoard();
+    setPreviewCell(startingBoard, 0, 0, "preview-admin", 1);
+    setPreviewCell(startingBoard, 5, 10, "preview-riley", 1);
+    const finalBoard = blankPreviewBoard();
+    setPreviewCell(finalBoard, 0, 1, "preview-admin", 1);
+    setPreviewCell(finalBoard, 1, 0, "preview-admin", 1);
+    setPreviewCell(finalBoard, 5, 9, "preview-riley", 1);
+    setPreviewCell(finalBoard, 4, 10, "preview-riley", 1);
+    return {
+      startingBoard,
+      finalBoard,
+      waves: [
+        previewWave(
+          0,
+          [
+            previewSource(0, 0, 2, "preview-admin", [
+              [0, 1],
+              [1, 0],
+            ]),
+            previewSource(5, 10, 2, "preview-riley", [
+              [5, 9],
+              [4, 10],
+            ]),
+          ],
+          finalBoard,
+        ),
+      ],
+    };
+  }
+
+  const startingBoard = blankPreviewBoard();
+  setPreviewCell(startingBoard, 2, 5, "preview-admin", 3);
+  const afterFirst = blankPreviewBoard();
+  setPreviewCell(afterFirst, 2, 5, "preview-admin", 4);
+  setPreviewCell(afterFirst, 1, 5, "preview-admin", 1);
+  setPreviewCell(afterFirst, 2, 6, "preview-admin", 1);
+  setPreviewCell(afterFirst, 3, 5, "preview-admin", 1);
+  setPreviewCell(afterFirst, 2, 4, "preview-admin", 1);
+  const finalBoard = blankPreviewBoard();
+  setPreviewCell(finalBoard, 1, 5, "preview-admin", 2);
+  setPreviewCell(finalBoard, 2, 6, "preview-admin", 2);
+  setPreviewCell(finalBoard, 3, 5, "preview-admin", 2);
+  setPreviewCell(finalBoard, 2, 4, "preview-admin", 2);
+  const source = previewSource(2, 5, 4, "preview-admin", [
+    [1, 5],
+    [2, 6],
+    [3, 5],
+    [2, 4],
+  ]);
+  const first = previewWave(
+    0,
+    [source],
+    kind === "decisive" ? finalBoard : afterFirst,
+    kind === "decisive" ? "preview-admin" : null,
+  );
+  const second = previewWave(1, [source], finalBoard);
+  return { startingBoard, waves: [first, second], finalBoard };
+}
+
+function blankPreviewBoard(): {
+  ownerPlayerId: string | null;
+  orbCount: number;
+}[][] {
+  return Array.from({ length: 6 }, () =>
+    Array.from({ length: 11 }, () => ({ ownerPlayerId: null, orbCount: 0 })),
+  );
+}
+
+function previewSource(
+  row: number,
+  column: number,
+  criticalMass: number,
+  ownerPlayerId: string,
+  destinations: readonly (readonly [number, number])[],
+): ProtocolCascadeWave["sources"][number] {
+  return {
+    row,
+    column,
+    criticalMass,
+    ownerPlayerId,
+    destinations: destinations.map(([destinationRow, destinationColumn]) => ({
+      row: destinationRow,
+      column: destinationColumn,
+    })),
+  };
+}
+
+function previewWave(
+  waveIndex: number,
+  sources: ProtocolCascadeWave["sources"],
+  resultingBoardSnapshot: ProtocolBoard,
+  decisiveWinnerPlayerId: string | null = null,
+): ProtocolCascadeWave {
+  return {
+    waveIndex,
+    sources,
+    resultingBoardSnapshot,
+    eliminatedPlayerIds: [],
+    decisiveWinnerPlayerId,
+  };
 }

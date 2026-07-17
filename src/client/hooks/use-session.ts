@@ -9,11 +9,13 @@ import type {
 } from "../../shared/protocol";
 import {
   createRealtimeTransport,
+  type RealtimeEventContext,
   type RealtimeConnectionState,
   type RealtimeSynchronizationState,
   type RealtimeTransport,
   type RealtimeTransportSnapshot,
 } from "../transport/realtime-transport";
+import type { MovePresentationInput } from "../game/presentation";
 import {
   createSessionPoller,
   type SessionPoller,
@@ -22,6 +24,7 @@ import {
 export type SessionState = Readonly<{
   session: SessionSummary | null;
   realtimeSnapshot: FullSnapshot | null;
+  movePresentation?: MovePresentationInput | null;
   lastActionResult: Extract<
     ServerEvent,
     { type: "ACTION_ACCEPTED" | "ACTION_REJECTED" }
@@ -99,6 +102,8 @@ export function useSession(): SessionState {
   const [realtimeSnapshot, setRealtimeSnapshot] = useState<FullSnapshot | null>(
     null,
   );
+  const [movePresentation, setMovePresentation] =
+    useState<MovePresentationInput | null>(null);
   const [lastActionResult, setLastActionResult] = useState<Extract<
     ServerEvent,
     { type: "ACTION_ACCEPTED" | "ACTION_REJECTED" }
@@ -106,6 +111,7 @@ export function useSession(): SessionState {
   const pollerRef = useRef<SessionPoller | null>(null);
   const transportRef = useRef<RealtimeTransport | null>(null);
   const latestSessionRef = useRef<SessionSummary | null>(null);
+  const presentationSequenceRef = useRef(0);
 
   useEffect(() => {
     const poller = createSessionPoller({
@@ -127,6 +133,13 @@ export function useSession(): SessionState {
                 latestSessionRef.current = invalidated;
                 setSession(invalidated);
                 setRealtimeSnapshot(null);
+                setMovePresentation(null);
+              }
+              if (
+                state.connectionState !== "CONNECTED" ||
+                state.synchronizationState !== "SYNCHRONIZED"
+              ) {
+                setMovePresentation(null);
               }
             },
             onSnapshot(snapshot) {
@@ -139,10 +152,42 @@ export function useSession(): SessionState {
                 setSession(synchronizedSession);
               }
               setRealtimeSnapshot(snapshot);
+              setMovePresentation((current) => {
+                if (current === null) {
+                  return null;
+                }
+                const snapshotMatchId =
+                  snapshot.category === "ADMIN" || snapshot.category === "GUEST"
+                    ? (snapshot.match?.matchId ?? null)
+                    : null;
+                return snapshotMatchId === current.matchId ? current : null;
+              });
               setRefreshError(false);
               poller.stop();
             },
-            onEvent(event) {
+            onEvent(event, context: RealtimeEventContext) {
+              if (event.type === "MOVE_RESOLUTION") {
+                const prior = context.fullSnapshotBeforeEvent;
+                const priorMatch =
+                  prior?.category === "ADMIN" || prior?.category === "GUEST"
+                    ? prior.match
+                    : null;
+                if (
+                  priorMatch !== null &&
+                  priorMatch.matchId === event.matchId &&
+                  priorMatch.matchId === event.payload.match.matchId &&
+                  context.activeMatchIdBeforeEvent === event.matchId
+                ) {
+                  presentationSequenceRef.current += 1;
+                  setMovePresentation({
+                    event,
+                    startingBoard: priorMatch.board,
+                    matchId: priorMatch.matchId,
+                    roomRevision: event.roomRevision,
+                    localSequence: presentationSequenceRef.current,
+                  });
+                }
+              }
               if (
                 event.type === "ACTION_ACCEPTED" ||
                 event.type === "ACTION_REJECTED"
@@ -162,6 +207,7 @@ export function useSession(): SessionState {
                 setConnectionState(null);
                 setSynchronizationState(null);
                 setRealtimeSnapshot(null);
+                setMovePresentation(null);
                 transportRef.current?.stop();
               } else if (event.payload.decision === "EXPIRED") {
                 const unavailable: SessionSummary = {
@@ -172,6 +218,7 @@ export function useSession(): SessionState {
                 setConnectionState(null);
                 setSynchronizationState(null);
                 setRealtimeSnapshot(null);
+                setMovePresentation(null);
                 transportRef.current?.stop();
               }
             },
@@ -195,6 +242,7 @@ export function useSession(): SessionState {
   return {
     session,
     realtimeSnapshot,
+    movePresentation,
     lastActionResult,
     loading,
     refreshError,

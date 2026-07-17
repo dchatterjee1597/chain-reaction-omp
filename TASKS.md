@@ -260,7 +260,7 @@ Corrective-pass validation recorded on 2026-07-17:
 
 ## Milestone 6 — Main board and sidebar interface
 
-Status: **complete; accepted by project owner**
+Status: **complete; accepted by project owner; committed as `3ba493a — Implement main board and sidebar interface`**
 
 - [x] Preserve the accepted HTTP bootstrap and realtime transport while retaining the latest role-appropriate, runtime-validated authoritative full snapshot for game rendering and WebSocket action dispatch.
 - [x] Replace the RUNNING/FINISHED placeholder only after an ADMIN or GUEST full snapshot supplies a match; retain a concise synchronization state before that point and return cleanly to the accepted lobby after an authoritative reset.
@@ -295,10 +295,71 @@ Validation recorded on 2026-07-17:
 
 ## Milestone 7 — Cascade and orb animation system
 
-Status: **not started**
+Status: **Status: **complete; accepted by project owner****
 
-- Implement one-, two-, and three-orb visuals, server-issued wave animation, decisive-wave truncation, cancellation, reconciliation, and reduced-motion behaviour.
-- Add deterministic presentation and cancellation tests.
+- [x] Capture each validated `MOVE_RESOLUTION` with the compatible authoritative board displayed immediately before it, before the expected same-revision final `FULL_SNAPSHOT` can replace that board.
+- [x] Keep the latest full snapshot authoritative while maintaining only a temporary match-scoped presentation board during a known move; reconcile to the latest compatible target on completion or cancellation.
+- [x] Replace numeric-only occupied-cell markers with accessible CSS radial-gradient sphere formations: stationary one-orb, nested unequal-period two-axis two-orb motion, faster nested three-orb motion, transient critical masses two through four, and a safe invalid-count fallback.
+- [x] Add pure non-engine helpers for critical display, exact source departure, server-destination traveller descriptors, concurrent sources, repeated sources, and first-decisive-wave truncation without deriving rules or applying arrivals locally.
+- [x] Present each ordered wave as concurrent 50 ms critical pulse, 125 ms linear travel, authoritative atomic arrival, and 35 ms settle, keeping the 210 ms client wave total below the existing 250 ms server allowance.
+- [x] Place travelling spheres in a fixed 11 × 6 absolute grid overlay above the wireframe, using whole-cell source/destination displacement and stable move/wave/source/destination contribution keys without layout loops or per-frame React state.
+- [x] Stop after rendering the first decisive wave completely, retain its resulting board, and continue using the generic Milestone 6 finished presentation without adding result dialogs or local winner authority.
+- [x] Add generation-protected timer cancellation and reconciliation for confirmed End Game, newer revision, match replacement/reset/no-match routing, connection or synchronization loss, terminal transport states, protocol failure, and unmount.
+- [x] Bound consumed move IDs per match, ignore duplicates/older revisions/stale matches, reset scope on match replacement, and ensure acknowledgements or turn events cannot trigger animation.
+- [x] Respect `prefers-reduced-motion` with live listener cleanup, static stable formations, and shortened 4 ms pulse, 8 ms travel, and 4 ms settle phases that preserve wave order and authoritative arrivals.
+- [x] Preserve native disabled board buttons, complete one-based owner/count labels for the currently displayed presentation board, assistive-technology-hidden visual orbs/cues/travellers, visible focus rules, and restrained polite wave status.
+- [x] Extend `/__ui-preview` with production-component stable orb, replayable multi-wave/repeated-source, concurrent-source, decisive-wave, reduced-motion, and frozen-finished fixtures that remain fictional and socket/HTTP-free.
+- [x] Add deterministic permanent helper, formation, event-capture, sequencing, geometry, decisive-wave, cancellation, stale-scope, reduced-motion, accessibility, and preview-isolation tests while preserving all 310 accepted tests.
+- [x] Update README.md, complete the full validation matrix, inspect and remove the startup profile, visually inspect 1366 × 768 and 1024 × 640 previews, and stop the local server.
+
+Validation recorded on 2026-07-17:
+
+- `git diff --check`: passed.
+- `npm run typecheck`: passed; Wrangler-generated bindings remain current and all strict TypeScript projects compile.
+- `npm run lint`: passed with zero warnings.
+- `npm run format:check`: passed.
+- `npm test`: 28 files passed, 342 tests passed (209 Worker/domain tests and 133 client tests), preserving the full 310-test Milestone 6 baseline and adding 32 focused client tests.
+- `npm run build`: passed for Worker and client production environments.
+- `npm run check`: passed, including its repeated typecheck, lint, format, 342-test, and production-build stages.
+- `npx wrangler check startup`: passed; the generated 612-byte profile contained three nodes, three samples, and three time deltas, was inspected, and was removed.
+- `npm audit`: passed with 0 vulnerabilities.
+- `/__ui-preview` was visually inspected at 1366 × 768 and 1024 × 640 with normal and controlled reduced-motion fixtures: formations remained visible, overlap was mild, the fixed-grid traveller geometry aligned cell centres, no horizontal overflow appeared, focus rules remained present, and no console warning appeared. The local server was stopped afterward.
+- Expected missing-local-secret warnings remain because no real secrets were generated, written, uploaded, or configured.
+- `SPEC.md`, dependency manifests, engine rules, room rules, persistence, authentication, presence, and server authority were unchanged.
+- No winner/technical-outcome dialog, Return to Lobby UI, Milestone 8/9 work, commit, push, deployment, secret operation, or remote-resource operation was performed.
+
+Focused Milestone 7 multi-orb pseudo-3D motion corrective pass:
+
+Status: **implementation complete; awaiting project-owner review; not accepted**
+
+- [x] Re-read `SPEC.md` and `TASKS.md`, inspect the uncommitted Milestone 7 renderer/integration/reduced-motion/preview/test paths, confirm `main` remains at `3ba493a`, and compare the supplied smartphone-game reference frames.
+- [x] Replace rigid parent-only two-axis tilting with one explicit independently animated motion wrapper per stable sphere under a perspective-preserving formation container.
+- [x] Give the two-orb formation distinct 2.8 s and 3.05 s x/y/z paths, phase offsets, restrained scale/shading, changing overlap, and exchanging apparent depth while retaining a compact centred silhouette.
+- [x] Give the three-orb formation three distinct 1.98–2.14 s paths with approximately one-third-cycle phase separation, changing relative x/y/z positions and a faster, more energetic compact rhythm.
+- [x] Preserve the stationary one-orb formation, authoritative radial-gradient colour, critical-source cues, cascade travellers, board integration, accessible cell names, safe impossible-count fallback, and finished-state stopping behavior.
+- [x] Resolve stopped and `prefers-reduced-motion` sphere wrappers to clear static arrangements with no remaining continuous sphere-level animation.
+- [x] Expand the production-component preview gallery with labelled normal-motion and explicit reduced-motion static two-/three-orb formations in multiple player colours while keeping it fictional and network-free.
+- [x] Add focused semantic DOM/timing/phase/depth/reduced-motion contracts and retain the existing accessibility, cascade sequencing, reconciliation, cancellation, and stale-scope regressions.
+- [x] Tune against live 1366 × 768 and 1024 × 640 previews so individual orbs remain legible through changing overlap, depth ordering exchanges, centred containment, and the existing board wireframe.
+- [x] Stop the local preview server and remain within Milestone 7 without changing dependencies, `SPEC.md`, engine/server/protocol behavior, or Milestone 8 scope.
+
+Corrective-pass validation recorded on 2026-07-17:
+
+- `git diff --check`: passed.
+- `npm run typecheck`: passed; Wrangler-generated bindings remain current and every strict TypeScript project compiles.
+- `npm run lint`: passed with zero warnings.
+- `npm run format:check`: passed.
+- `npm test`: 28 files passed, 344 tests passed (209 Worker/domain tests and 135 client tests), preserving all 342 reviewed Milestone 7 tests and adding two focused client contracts.
+- `npm run build`: passed for Worker and client production environments.
+- `npm run check`: passed as the final aggregate gate, including its repeated typecheck, lint, format, 344-test, and production-build stages.
+- `npx wrangler check startup`: passed with local Wrangler 4.111.0; the generated `worker-startup.cpuprofile` was removed afterward.
+- `npm audit`: passed with 0 vulnerabilities.
+- `/__ui-preview` was inspected at approximately 1366 × 768 and 1024 × 640. Normal-motion samples changed each sphere's relative x/y position, inter-sphere distance/overlap, scale/shading, and z ordering; the two-orb silhouette changed orientation and the three-orb silhouette did not retain a rigid triangle. Controlled reduced-motion formations stayed visible with `animation-name: none` and static transforms.
+- Both viewport inspections reported `scrollWidth === clientWidth`; the gallery, adjacent cells, focus styling, and wireframe remained readable. The network-free preview regression also asserts that the full preview emits no React console warning or error.
+- The temporary local server was stopped and port 5173 was verified to have no remaining listener.
+- `SPEC.md`, dependency manifests, engine/server/protocol logic, cascade sequencing, travelling-orb animation, reconciliation/cancellation behavior, and Milestone 8 scope were unchanged.
+- No commit, push, deployment, secret operation, or remote-resource operation was performed during the corrective implementation.
+- Review decision on 2026-07-17: **Milestone 7 and its focused multi-orb motion corrective pass were accepted by the project owner.**
 
 ## Milestone 8 — Administrator controls and exceptional outcomes
 

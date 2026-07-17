@@ -101,6 +101,102 @@ afterEach(() => {
 });
 
 describe("synchronized session store", () => {
+  it("captures the displayed pre-move board before a same-revision final snapshot", async () => {
+    const before = createGameSnapshot({ roomRevision: 21 });
+    if (before.category !== "ADMIN" || before.match === null) {
+      throw new Error("Expected administrator game fixture.");
+    }
+    vi.mocked(getSession).mockResolvedValue({
+      category: "ADMIN",
+      participant: before.participant,
+      phase: "RUNNING",
+      roomRevision: 21,
+      roster: before.lobby.roster,
+      lobby: before.lobby,
+      pendingAdmissions: [],
+    });
+    const { result, unmount } = renderHook(() => useSession());
+    await flushSessionLoad();
+    const socket = HookWebSocket.instances[0];
+    act(() => {
+      socket?.open();
+      socket?.receive(fullSnapshotEvent(before, 21));
+    });
+
+    const finalBoard = before.match.board.map((row) => [...row]);
+    const firstRow = finalBoard[0];
+    if (firstRow === undefined) throw new Error("Expected first row.");
+    firstRow[0] = { ownerPlayerId: before.participant.id, orbCount: 1 };
+    const after = createGameSnapshot({
+      roomRevision: 22,
+      board: finalBoard,
+      substate: "RESOLVING_CASCADE",
+    });
+    if (after.match === null) throw new Error("Expected final match.");
+    const resolution: ServerEvent = {
+      protocolVersion: PROTOCOL_VERSION,
+      type: "MOVE_RESOLUTION",
+      roomRevision: 22,
+      matchId: after.match.matchId,
+      payload: {
+        moveId: "captured-move",
+        actingParticipantId: before.participant.id,
+        turnNumber: before.match.turnNumber,
+        waves: [],
+        match: after.match,
+      },
+    };
+    act(() => {
+      socket?.receive(resolution);
+      socket?.receive(fullSnapshotEvent(after, 22));
+    });
+
+    expect(result.current.movePresentation).toMatchObject({
+      matchId: before.match.matchId,
+      roomRevision: 22,
+      event: { payload: { moveId: "captured-move" } },
+    });
+    expect(result.current.movePresentation?.startingBoard).toEqual(
+      before.match.board,
+    );
+    expect(result.current.movePresentation?.startingBoard).not.toEqual(
+      finalBoard,
+    );
+    expect(result.current.realtimeSnapshot).toEqual(after);
+    unmount();
+  });
+
+  it("skips move capture without a compatible pre-move match", async () => {
+    vi.mocked(getSession).mockResolvedValue(createAdminSession());
+    const { result, unmount } = renderHook(() => useSession());
+    await flushSessionLoad();
+    const socket = HookWebSocket.instances[0];
+    act(() => {
+      socket?.open();
+      socket?.receive(fullSnapshotEvent(adminFullSnapshot(14), 14));
+    });
+    const game = createGameSnapshot({ roomRevision: 15 });
+    if (game.match === null) throw new Error("Expected game match.");
+    const match = game.match;
+    act(() => {
+      socket?.receive({
+        protocolVersion: PROTOCOL_VERSION,
+        type: "MOVE_RESOLUTION",
+        roomRevision: 15,
+        matchId: match.matchId,
+        payload: {
+          moveId: "uncaptured-move",
+          actingParticipantId: game.participant.id,
+          turnNumber: match.turnNumber,
+          waves: [],
+          match,
+        },
+      });
+    });
+    expect(result.current.movePresentation).toBeNull();
+    unmount();
+  });
+
   it("keeps an HTTP RUNNING bootstrap boardless until the authoritative full snapshot arrives", async () => {
     const game = createGameSnapshot();
     if (game.category !== "ADMIN") {

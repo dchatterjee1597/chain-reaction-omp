@@ -120,6 +120,7 @@ function AuthenticatedGameRoute({
       connectionState={state.connectionState}
       synchronizationState={state.synchronizationState}
       lastActionResult={state.lastActionResult}
+      movePresentation={state.movePresentation ?? null}
       sendAction={state.sendRealtimeAction}
     />
   );

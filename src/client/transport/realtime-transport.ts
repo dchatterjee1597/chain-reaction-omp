@@ -37,6 +37,12 @@ export type RealtimeTransport = Readonly<{
   stop: () => void;
 }>;
 
+export type RealtimeEventContext = Readonly<{
+  fullSnapshotBeforeEvent: FullSnapshot | null;
+  roomRevisionBeforeEvent: number | null;
+  activeMatchIdBeforeEvent: string | null;
+}>;
+
 type VisibilitySource = Readonly<{
   hidden: boolean;
   addEventListener: (type: "visibilitychange", listener: () => void) => void;
@@ -47,7 +53,8 @@ type LocationSource = Readonly<{ protocol: string; host: string }>;
 
 type RealtimeTransportOptions = Readonly<{
   onState: (state: RealtimeTransportSnapshot) => void;
-  onEvent?: ((event: ServerEvent) => void) | undefined;
+  onEvent?:
+    ((event: ServerEvent, context: RealtimeEventContext) => void) | undefined;
   onSnapshot?: ((snapshot: FullSnapshot) => void) | undefined;
   createWebSocket?: ((url: string) => WebSocket) | undefined;
   visibility?: VisibilitySource | undefined;
@@ -203,8 +210,13 @@ export function createRealtimeTransport(
   };
 
   const handleEvent = (event: ServerEvent): void => {
+    const context: RealtimeEventContext = {
+      fullSnapshotBeforeEvent: snapshot.fullSnapshot,
+      roomRevisionBeforeEvent: snapshot.roomRevision,
+      activeMatchIdBeforeEvent: snapshot.activeMatchId,
+    };
     if (handleTerminalEvent(event)) {
-      options.onEvent?.(event);
+      options.onEvent?.(event, context);
       return;
     }
     if (event.type === "FULL_SNAPSHOT") {
@@ -229,7 +241,7 @@ export function createRealtimeTransport(
         activeMatchId: matchId,
       });
       options.onSnapshot?.(fullSnapshot);
-      options.onEvent?.(event);
+      options.onEvent?.(event, context);
       return;
     }
     if (
@@ -264,7 +276,7 @@ export function createRealtimeTransport(
       activeMatchId = event.payload.match.matchId;
     }
     publish({ roomRevision: event.roomRevision, activeMatchId });
-    options.onEvent?.(event);
+    options.onEvent?.(event, context);
   };
 
   const onMessage = (event: MessageEvent<unknown>): void => {
