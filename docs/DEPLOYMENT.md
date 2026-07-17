@@ -1,129 +1,191 @@
-# Controlled deployment runbook
+# Controlled first-deployment runbook
 
-> **STOP:** Stage 9A completion is not approval to generate production credentials, upload secrets, create a remote Worker version, or change production traffic. Every command in sections 3–10 requires a new, explicit project-owner approval. No such command was run while preparing this document.
+> **STOP:** Stage 9C1 is production preflight only. Completing it is not approval to generate credentials, create a production secrets file, upload code or secrets, apply the Durable Object migration, deploy, send production smoke traffic, or create production room/session data.
 
-This runbook follows the current Wrangler version/deployment model and Cloudflare's [Workers secrets](https://developers.cloudflare.com/workers/configuration/secrets/), [versions and deployments](https://developers.cloudflare.com/workers/versions-and-deployments/), and [Wrangler command](https://developers.cloudflare.com/workers/wrangler/commands/) documentation.
+This runbook follows current Cloudflare guidance for [Workers secrets](https://developers.cloudflare.com/workers/configuration/secrets/), [Wrangler commands](https://developers.cloudflare.com/workers/wrangler/commands/workers/), [Durable Object migrations](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/), [preview URL limitations](https://developers.cloudflare.com/workers/versions-and-deployments/preview-urls/), and [rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/).
 
-## 1. Local preflight
+## 1. Stage 9C1: preflight only
 
-These commands are local-only. The release bundle verifier uses `wrangler deploy --dry-run --outdir`; it does not authenticate, upload, deploy, create a Worker, or change traffic.
+Stage 9C1 performs only:
+
+- repository and configuration inspection;
+- complete local release checks;
+- read-only Cloudflare authentication, Worker-name, deployment, and version inspection;
+- verification of the current first-deployment workflow;
+- documentation correction.
+
+It generates no credential, creates no secret file, uploads nothing, applies no migration, deploys nothing, changes no route or traffic, and creates no production Durable Object state.
+
+The local preflight is:
 
 ```powershell
-npm ci
-npm run install:e2e-browser
+git status --short
+git diff -- SPEC.md
 npm run check:release
 npx wrangler check startup
 npm audit
 ```
 
-Inspect and delete `worker-startup.cpuprofile` after the startup check. Confirm `SPEC.md` is unchanged, no `.dev.vars` or production secret material is tracked, `.e2e-runtime` and `.release-bundle` are absent, the release evidence is independently reviewed, and `wrangler.jsonc` still contains the `GAME_ROOM` Durable Object binding and initial `new_sqlite_classes` migration.
+`npm run check:release` includes the production build, all Worker/domain and client tests, the serial real-browser suite, and `npm run check:bundle`. The bundle verifier invokes only `wrangler deploy --dry-run --outdir` and removes its ignored output; a dry run does not upload code/assets/secrets, create a Worker/version, apply a migration, enable `workers.dev`, or change traffic.
 
-## 2. Explicit owner approval gate
+Inspect `worker-startup.cpuprofile`, then delete it. Confirm `.e2e-runtime`, `.release-bundle`, `.production-secrets.json`, `.dev.vars`, and temporary dry-run output are absent before handoff.
 
-Stop here and present the exact commit, diff, dependency audit, test totals, browser report, bundle verification, proposed Worker name/environment, account, route, and deployment window to the project owner. Obtain explicit approval separately for:
+## 2. Explicit Stage 9C2 approval gate
 
-1. production credential generation;
-2. uploading all three Worker secrets in one reviewed version;
-3. creating/uploading that version and its Durable Object migration metadata;
-4. changing live traffic to the reviewed version;
-5. running the post-deployment smoke test.
+Stop after Stage 9C1 and present the reviewed commit/diff, current test report, dependency audit, bundle result, configured Worker name, redacted account confirmation, read-only no-existing-Worker result, intended command, and deployment window.
 
-Approval of implementation or Stage 9A review alone grants none of these permissions. Avoid a deployment while a match is running.
+The owner must separately authorize Stage 9C2 before any of these occur:
 
-## 3. Production credential generation
+1. real credential generation;
+2. creation of `.production-secrets.json`;
+3. upload of all three Worker secrets;
+4. upload and first deployment of Worker code/assets;
+5. application of the initial `new_sqlite_classes` migration;
+6. enabling the configured `workers.dev` route and changing live traffic;
+7. production smoke traffic;
+8. creation of production room/session data.
 
-**Local, sensitive, approval-required.** Only the owner runs:
+Stage 9C1 completion, review, or commit is not Stage 9C2 approval. Obtain a final explicit go/no-go immediately before the first deploy command.
+
+## 3. Why the first deployment is one operation
+
+`wrangler versions upload` is not valid for this first release for two independent reasons:
+
+- it cannot create the first version of a Worker that does not yet exist; Wrangler requires `deploy` first;
+- Cloudflare does not permit an undeployed version containing a new Durable Object class lifecycle migration. The initial `new_sqlite_classes` migration must be applied with `wrangler deploy` and is atomic rather than gradual.
+
+Both `wrangler deploy` and `wrangler versions upload` support `--secrets-file`, but only `deploy` is suitable here. `wrangler secret put` also creates a version and deploys it immediately, so three sequential secret commands could expose incomplete intermediate configurations and must not be used.
+
+Workers implementing Durable Objects do not receive version preview URLs. There is no preview-URL substitute for this first deployment and no safe undeployed first-version promotion step.
+
+## 4. Stage 9C2 credential-generation ceremony
+
+Only after explicit Stage 9C2 credential-generation approval:
+
+1. The owner deliberately runs the accepted local generator:
+
+   ```powershell
+   npm run generate:secrets
+   ```
+
+2. The generator displays `ADMIN_PASSPHRASE`, `ADMIN_PASSWORD_HASH`, `SESSION_SIGNING_KEY`, and `INVITE_TOKEN`. It writes no file and invokes no Wrangler or deployment command.
+3. The owner immediately saves **only `ADMIN_PASSPHRASE`** in Google Password Manager as the password for the eventual `/admin` URL.
+4. The owner verifies that the saved `ADMIN_PASSPHRASE` is exactly 43 characters.
+5. `ADMIN_PASSPHRASE` must never be placed in `.production-secrets.json`, uploaded to Cloudflare, placed in `.dev.vars`, committed, logged, stored in SQL, included in screenshots, or pasted into Codex or ChatGPT.
+6. Only `ADMIN_PASSWORD_HASH`, `SESSION_SIGNING_KEY`, and `INVITE_TOKEN` proceed to the temporary Worker secrets file.
+
+The passphrase represents 32 random bytes encoded as unpadded base64url. The Worker receives only its versioned `sha256-token$1$` verifier.
+
+## 5. Temporary production secrets file
+
+After the owner has saved and rechecked the passphrase, create this one temporary ignored file in the repository root:
+
+```text
+.production-secrets.json
+```
+
+It must contain exactly one JSON object with exactly these three fields, no comments, and no trailing explanatory material:
+
+```json
+{
+  "ADMIN_PASSWORD_HASH": "<insert generated verifier>",
+  "SESSION_SIGNING_KEY": "<insert generated signing key>",
+  "INVITE_TOKEN": "<insert generated invitation token>"
+}
+```
+
+Requirements:
+
+- `.production-secrets.json` is explicitly ignored by Git.
+- It must not contain `ADMIN_PASSPHRASE`.
+- Do not place it in documentation, screenshots, chat, tickets, archives, cloud drives, or password-manager notes.
+- Do not use it for any command except the explicitly approved first deploy command below.
+- Delete it only after the deployment and smoke verification have succeeded and the three Worker bindings are confirmed. Confirm its absence afterward.
+- If deployment does not occur, retain it only in the owner's controlled local session or securely delete it; never improvise another upload path.
+
+Do not create this file during Stage 9C1.
+
+## 6. Final Stage 9C2 go/no-go
+
+Immediately before deployment, confirm:
+
+- the owner has explicitly approved the command and current deployment window;
+- Git points at the reviewed Stage 9C1/9C2-ready commit and the intended diff is clean;
+- all release checks still pass;
+- the authenticated Cloudflare account and configured Worker name `chain-reaction-omp` are correct;
+- no Worker with that name has appeared since preflight;
+- `wrangler.jsonc` still defines one `GAME_ROOM` binding, `GameRoom`, `primary-room-v1` in source routing, and the accepted `v1` `new_sqlite_classes` migration;
+- `.production-secrets.json` is ignored, valid JSON, and contains exactly the three required keys;
+- `ADMIN_PASSPHRASE` is absent from that file;
+- the owner understands that there is no undeployed preview, gradual first deployment, or previous version to roll back to.
+
+Do not print the file or its values during these checks.
+
+## 7. One-command first deployment
+
+The intended Stage 9C2 command is:
 
 ```powershell
-npm run generate:secrets
+npx wrangler deploy --secrets-file .production-secrets.json --strict --message "Approved first production deployment"
 ```
 
-The generator prints a 32-byte/43-character `ADMIN_PASSPHRASE`, a `sha256-token$1$` `ADMIN_PASSWORD_HASH`, and random `SESSION_SIGNING_KEY` and `INVITE_TOKEN` values. It writes no file and invokes no Wrangler command.
+This single remote operation:
 
-- `ADMIN_PASSWORD_HASH`, `SESSION_SIGNING_KEY`, and `INVITE_TOKEN` are the only Worker secrets.
-- `ADMIN_PASSPHRASE` is owner-held login material. Never upload it, put it in `.dev.vars`, commit it, paste it into logs/tickets/chat, or include it in a Wrangler secrets file.
-- Move the passphrase immediately to the owner's password manager. Prepare the three Worker secret values in a tightly controlled temporary JSON or dotenv file outside the repository only for the single reviewed upload in section 5, then securely remove that temporary file after verification.
+- uploads the reviewed Worker code and frontend assets;
+- supplies all three required Worker secrets together;
+- creates the first Worker version and deployment;
+- atomically applies the initial Durable Object class lifecycle migration;
+- enables the configured `workers.dev` route;
+- changes live traffic immediately to the new deployment.
 
-## 4. Optional ignored local production-like configuration
+It is permitted only after the final explicit Stage 9C2 approval. Do not run an initial placeholder deployment, three sequential `secret put` commands, `versions upload`, a gradual first deployment, or any deployment missing a required secret.
 
-**Local-only, sensitive, optional.** If the owner explicitly approves a production-like local smoke test, create the already-ignored `.dev.vars` manually from `.dev.vars.example` with exactly:
+## 8. First-deployment limitations and recovery boundary
 
-```dotenv
-ADMIN_PASSWORD_HASH="..."
-SESSION_SIGNING_KEY="..."
-INVITE_TOKEN="..."
-```
+- There is no previous production version before the first deployment, so there is nothing to roll back to.
+- The initial Durable Object class lifecycle migration is atomic and cannot be gradually deployed.
+- Cloudflare does not allow rollback across a Durable Object class lifecycle change. Later code rollback must also respect persisted-data compatibility.
+- Production invitation links remain private until the complete smoke sequence passes.
+- The first smoke test should create only the minimum necessary production identity, room, session, and match state.
+- A Durable Object instance and its SQLite data are created when the deployed Worker first accesses the named object, not merely because the local preflight ran.
+- If smoke testing finds a defect, stop sharing the URL and invitation, preserve diagnostics, and prepare a focused reviewed correction. Do not delete the Worker, Durable Object namespace, migration history, or SQLite state, and do not reflexively rotate secrets.
 
-Never add `ADMIN_PASSPHRASE`. Never overwrite an existing `.dev.vars` without inspecting it and obtaining approval. A local Vite/Wrangler run can create local Durable Object state under ignored local persistence, but it does not create production state.
+## 9. Stage 9C2 production smoke sequence
 
-## 5. Remote secret provisioning
+Use the assigned production URL and fresh, separate browser profiles. Record the deployment version ID and start time without recording secrets.
 
-**Remote mutation, secret upload, version creation; does not change live traffic.** Reconfirm the target account, Worker name, environment, reviewed commit, and that the controlled secrets file contains all and only the three required keys. Then the owner may run one atomic version upload:
+1. Record the assigned `workers.dev` URL but do not share it or the invitation URL.
+2. Request `GET /api/health` and confirm the non-sensitive healthy response.
+3. Navigate directly to `/` and `/admin` over HTTPS.
+4. Visit a deliberately invalid invitation path and confirm the generic privacy-preserving result with no room disclosure.
+5. In a guest profile, exchange the valid private invitation and confirm the address bar is cleaned to `/join`.
+6. In the administrator profile, log in using the Google Password Manager entry; do not copy the passphrase into logs or notes.
+7. Submit and approve one real guest admission from a separate profile or device.
+8. Confirm administrator/guest WebSocket synchronization and lobby presence.
+9. Select Playing, set both participants Ready, and start the match.
+10. Make one legal move and confirm authoritative board/turn synchronization.
+11. Refresh the guest in the same browser profile and confirm identity/state restoration.
+12. Use End Game, confirm the authoritative lobby reset, and leave both participants Not Ready.
+13. Inspect only bounded safe Worker logs. Confirm no passphrase, verifier, signing key, invitation token, cookie, session credential, or complete request headers appear in browser console, URLs, or logs.
+14. Confirm application health and record the smoke result. Delete `.production-secrets.json` and confirm it is absent.
+
+Only after every step passes may the invitation URL be shared with friends.
+
+## 10. Normal operation, observability, and later releases
+
+Start and end matches only through the application UI. Avoid deployments during a match. Read-only inventory commands include:
 
 ```powershell
-npx wrangler versions upload --strict --secrets-file "C:\owner-controlled\chain-reaction-production-secrets.json" --message "Reviewed first production candidate"
+npx wrangler deployments list --name chain-reaction-omp
+npx wrangler versions list --name chain-reaction-omp
 ```
 
-This command uploads code/assets and all three secrets and creates a remote Worker version. It does **not** send that version live. It may register the configured Durable Object migration with that version. Record the returned version ID without recording secret values.
+`npx wrangler tail` opens a remote log stream; use it only with approval, a narrow time window, and no secret/session logging. Do not change observability or routes merely to investigate a smoke failure.
 
-Do not use three sequential `wrangler secret put` commands: `secret put` creates and deploys a new version, so that sequence can expose intermediate versions with an incomplete secret set. `versions upload --secrets-file` establishes one reviewable version boundary. Omitted secrets are additive rather than deletions, so inspect the target before later rotations.
+For later releases, repeat local validation and independent review. `versions upload` may be considered only after the Worker exists and only for a version with no new Durable Object lifecycle migration. Any lifecycle migration still requires an atomic deployment and prevents rollback across that change.
 
-## 6. First deployment
+## 11. Conservative rollback after later deployments
 
-**Remote live-traffic change, approval-required.** Review the uploaded version and dry-run deployment selection first:
+Rollback becomes possible only after a later deployment has a previously deployed compatible version. Inspect deployments/versions read-only, verify there is no intervening Durable Object lifecycle change or incompatible persisted-data change, and obtain explicit approval before running a rollback.
 
-```powershell
-npx wrangler versions list
-npx wrangler versions deploy <REVIEWED_VERSION_ID>@100% --dry-run
-```
-
-`versions list` is read-only. The `--dry-run` deploy selection does not change traffic. After a final explicit go/no-go decision, the owner runs:
-
-```powershell
-npx wrangler versions deploy <REVIEWED_VERSION_ID>@100% --message "Approved first production deployment"
-```
-
-This creates a deployment and changes live traffic. The first request routed to the named Durable Object can create production Durable Object/SQLite state. Do not use `npm run deploy` for this first controlled release because it combines build/upload/live deployment and obscures the reviewed version boundary.
-
-## 7. Post-deployment smoke testing
-
-**Production requests; may create production Durable Object state.** Use a fresh browser profile and the production HTTPS origin:
-
-1. Verify `/`, `/admin`, direct `/join`, and exact `/join?state=unavailable` load; confirm an extended unavailable query returns a generic 404.
-2. Inspect security headers and confirm no roster, room, pending, capacity, presence, or revision data is disclosed before authentication.
-3. Log in with the owner-held passphrase. In a separate profile use the invitation URL, deny one request, accept a fresh request, and verify the approved session reconnects.
-4. Exercise Playing, Ready, Start Game, one legal move, an invalid opponent activation, End Game, and Return to Lobby.
-5. Reload both profiles to confirm normal persistence and identity restoration. Do not deliberately wait three minutes or create eight users unless the owner has approved that production test load.
-6. Record time, deployed version ID, outcome, and only bounded non-secret diagnostics. End the test in the lobby.
-
-## 8. Normal operation
-
-Use the application UI to start/end matches and administer guests. Avoid deployments during a running match. For every later release, repeat local preflight and independent review, upload one complete version with the required existing secrets retained, review its version ID, then deliberately deploy that version. Secret rotation is a separate owner-approved security operation, not a routine deploy step.
-
-## 9. Safe observability
-
-Prefer Cloudflare dashboard metrics and bounded Worker logs. Current read-only inventory commands include:
-
-```powershell
-npx wrangler deployments list
-npx wrangler versions list
-```
-
-`npx wrangler tail` opens a remote live-log stream but does not deploy; use it only with approval and narrow filters/time windows. Never log or copy cookies, invitation tokens, passphrases, secret values, full request headers, participant session material, or raw Durable Object storage. Application diagnostics are intentionally bounded safe codes/IDs; preserve that boundary.
-
-## 10. Conservative rollback
-
-If smoke testing finds a release regression, stop new invitations and record the failing version ID. Identify the last known-good version without deleting anything:
-
-```powershell
-npx wrangler deployments list
-npx wrangler versions list
-```
-
-With explicit owner approval, roll live traffic back:
-
-```powershell
-npx wrangler rollback <LAST_KNOWN_GOOD_VERSION_ID> --message "Rollback after failed production smoke"
-```
-
-Rollback changes live traffic and creates a new deployment. It must not delete the Worker, Durable Object namespace, SQLite-backed object, or migration history. Do not reflexively rotate secrets: existing versions may rely on the same bindings, and rotation can turn a code rollback into an authentication outage. Rotate only for a separately assessed credential compromise, then upload and deploy one complete reviewed secret set. If schema compatibility is uncertain, stop and investigate rather than deleting or recreating state.
+Never use rollback as destructive storage recovery. Cloudflare leaves connected resources unchanged, and rollback is disallowed across a Durable Object class lifecycle change. If compatibility is uncertain, stop and investigate instead of deleting or recreating state.

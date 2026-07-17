@@ -25,6 +25,7 @@ blob-report/
 secrets.json
 secrets.*.json
 .secrets*
+.production-secrets.json
 *.credentials
 credentials.generated*
 secrets.generated*

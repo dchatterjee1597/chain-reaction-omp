@@ -435,4 +435,39 @@ Stage 9A final validation recorded on 2026-07-17:
 - `npm audit`: passed with 0 vulnerabilities.
 - Final cleanup confirmed no `.e2e-runtime`, `.release-bundle`, `worker-startup.cpuprofile`, real `.dev.vars`, local E2E preview listener, or Playwright Chromium process remained. Successful ignored Playwright HTML/report evidence contains no stale failure trace.
 - Expected missing-local-secret warnings document the intended absence of production credentials. No production credential was generated, no secret was uploaded, and no remote Cloudflare command was executed.
-- Branch and HEAD remain `main` at `e265531 — Implement administrator controls and exceptional outcomes`; all Stage 9A changes remain uncommitted. `SPEC.md` is unchanged.
+- Stage 9A was subsequently committed on `main` as `abc4fbf — Implement end-to-end release hardening`. `SPEC.md` remained unchanged and no deployment or production credential operation occurred.
+
+### Stage 9C1 — First-deployment preflight and operational workflow correction
+
+Status: **production preflight complete; awaiting independent review and explicit Stage 9C2 deployment approval**
+
+- [x] Verify the accepted clean starting state on `main` at `abc4fbf`, with the 373-test/30-file Worker+client baseline and four-test Playwright baseline committed.
+- [x] Re-read the complete specification, milestone/release documentation, manifests, Wrangler configuration, secret generator, bundle verifier, ignore policy, and safe local template without changing `SPEC.md`.
+- [x] Verify from current official Cloudflare documentation and Wrangler 4.111.0 that `versions upload` cannot create the first version of a nonexistent Worker.
+- [x] Verify that a version containing a new Durable Object lifecycle migration cannot be uploaded, the initial `new_sqlite_classes` migration must use `wrangler deploy`, and lifecycle migrations are atomic rather than gradual.
+- [x] Verify that `deploy` and `versions upload` accept `--secrets-file`, while `secret put` creates and immediately deploys a version and is unsuitable as a three-command first-provisioning sequence.
+- [x] Verify that Workers implementing Durable Objects receive no version preview URL and that rollback is disallowed across a Durable Object lifecycle change.
+- [x] Perform only read-only Cloudflare inspection: Wrangler authentication is valid for one owner account; configured Worker name `chain-reaction-omp` returned code 10007 for both deployment and version lists, confirming that no Worker/deployment/version exists for this project.
+- [x] Correct `docs/DEPLOYMENT.md` to separate Stage 9C1 from Stage 9C2, define the owner-controlled Google Password Manager ceremony, and require an ignored `.production-secrets.json` containing exactly the three Worker secrets and never `ADMIN_PASSPHRASE`.
+- [x] Replace the invalid undeployed-version workflow with one Stage 9C2 operation: `npx wrangler deploy --secrets-file .production-secrets.json --strict --message "Approved first production deployment"` after an immediate explicit owner go/no-go.
+- [x] Document the command's remote effects, first-deployment/rollback limitations, minimum-state smoke sequence, invitation-sharing gate, safe logs, and non-destructive defect handling.
+- [x] Add `.production-secrets.json` to `.gitignore`; do not create it. Update README with the committed Stage 9A state and the Stage 9C1/9C2 boundary.
+- [x] Review the accepted generator and deterministic tests. It still produces independent 32-byte values, a 43-character unpadded base64url passphrase, and the `sha256-token$1$` verifier; it writes no file, invokes no Wrangler command, deploys nothing, and already directs the owner to the runbook, so no generator or test change is needed.
+- [x] Record the complete Stage 9C1 local release validation and cleanup results.
+- [x] Generate no credentials; create no `.production-secrets.json` or `.dev.vars`; upload no code/assets/secrets; create no Worker/version/deployment; apply no migration; change no route/traffic/observability; create no production Durable Object state; commit and push nothing; do not begin Stage 9C2.
+
+Stage 9C1 validation recorded on 2026-07-17:
+
+- `git diff --check`, `npm run typecheck`, `npm run lint`, and `npm run format:check`: passed. Wrangler-generated bindings remain current, all strict TypeScript projects compile, ESLint has zero warnings, and every checked file is Prettier-clean.
+- `npm run test:worker`: 14 files and 220 Worker/domain tests passed in 13.19 s.
+- `npm run test:client`: 16 files and 153 client tests passed in 18.71 s.
+- `npm test`: all 30 files and 373 tests passed (220 Worker/domain and 153 client) in 34.2 s; no accepted test was removed, skipped, or weakened.
+- `npm run test:e2e`: all four serial browser journeys passed in 214 s (reported as 3.5 minutes) with one worker, zero retries, zero skips, and no test left not run. The genuine authoritative three-minute administrator-timeout test passed without shortening production behavior.
+- `npm run build`: production Worker and client builds passed in 3.4 s; the Worker bundle was 238.96 kB (41.52 kB gzip) and the client JavaScript was 276.31 kB (81.65 kB gzip).
+- `npm run check`: passed in 61.5 s, including repeated typecheck, lint, format, 373-test, and production-build stages.
+- `npm run check:bundle`: passed in 3.1 s. Wrangler exited at `--dry-run`; two generated bundle files totaling 239,085 bytes were inspected with no test-only credential material, and the temporary output directory was removed.
+- `npm run check:release`: passed in 279.1 s, including another complete 373-test aggregate, production build, four-journey 3.5-minute browser suite, and non-deploying release-bundle scan.
+- `npx wrangler check startup`: passed locally with Wrangler 4.111.0. The 405-byte CPU profile contained two nodes and two samples, measured 60.390 ms start-to-end with 60.208 ms of sample deltas, and was inspected, deleted, and confirmed absent.
+- `npm audit`: passed with 0 vulnerabilities in 2.3 s.
+- Final cleanup confirmed no `.e2e-runtime`, `.release-bundle`, `worker-startup.cpuprofile`, `.production-secrets.json`, real `.dev.vars`, stale failure trace, local E2E preview listener, or Playwright Chromium process remained. The intentional ignored Playwright last-run evidence reports `passed` with no failed tests.
+- Expected missing-local-secret warnings document the intended absence of production credentials. No credential generator CLI was run, no production secret file was created, and no remote mutation command was executed.

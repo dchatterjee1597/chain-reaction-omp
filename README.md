@@ -21,7 +21,7 @@ npm run check:bundle Verify a local non-deploying Wrangler release bundle
 npm run check:release Run checks, browser acceptance, and bundle verification
 ```
 
-See [`docs/RELEASE_ACCEPTANCE.md`](docs/RELEASE_ACCEPTANCE.md) for the Scenario A–P evidence matrix and [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the separately gated controlled-deployment runbook. `npm run deploy` exists for later normal operation; do not run it merely because Stage 9A passes. Production credential generation, remote secret upload, version creation, and live deployment each require explicit project-owner approval.
+See [`docs/RELEASE_ACCEPTANCE.md`](docs/RELEASE_ACCEPTANCE.md) for the Scenario A–P evidence matrix and [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the separately gated controlled-deployment runbook. `npm run deploy` exists for later normal operation; do not use it for the controlled first release. Production credential generation, creation of `.production-secrets.json`, remote upload, the initial Durable Object migration, live deployment, and smoke traffic each require explicit Stage 9C2 project-owner approval.
 
 ## Local secrets
 
@@ -95,9 +95,17 @@ The serial Playwright release suite builds the production application and runs i
 
 The suite covers production routes and headers, invitation privacy, administrator authentication, denied and approved admissions, lobby/start behavior, a real match/cascade/victory, reconnection and duplicate-tab paths, late spectators, reduced motion, End Game during a cascade, and the unshortened three-minute administrator timeout. Direct `/join` and exact `/join?state=unavailable` serve only the generic static shell; unexpected query parameters retain a generic 404. The release-bundle verifier invokes only Wrangler's local `deploy --dry-run --outdir` path and scans the output for credential leakage before cleaning it up.
 
-Stage 9A implementation is complete but is neither independently accepted nor deployed. No production credential, remote secret, Worker version, traffic change, or Cloudflare production state is created by the release commands. Follow the separate approval gates in `docs/DEPLOYMENT.md` for any future production operation.
+Stage 9A is committed as `abc4fbf — Implement end-to-end release hardening`; the application has not been deployed. No production credential, remote secret, Worker version, traffic change, or Cloudflare production state is created by the release commands.
+
+## Stage 9C1 production preflight
+
+Stage 9C1 is documentation, local release validation, and read-only Cloudflare inspection only. Current Cloudflare behavior requires a new Worker to be created with `wrangler deploy`, and a version containing the accepted initial Durable Object lifecycle migration cannot be created with `wrangler versions upload`. Durable Object Workers also receive no version preview URL.
+
+The separately gated Stage 9C2 plan therefore uses one explicitly approved `wrangler deploy --secrets-file .production-secrets.json --strict` operation to upload the reviewed code/assets and all three Worker secrets together, create the first deployment, apply the atomic migration, and enable live `workers.dev` traffic. Do not generate production credentials or create `.production-secrets.json` during Stage 9C1. Follow every approval and smoke-test step in `docs/DEPLOYMENT.md`; do not improvise with sequential secret commands or a placeholder deployment.
 
 ## Manual two-browser realtime test
+
+This is a local development procedure, not Stage 9C1 and not a substitute for the Stage 9C2 ceremony. Do not run the production-quality generator until the owner explicitly authorizes credential generation.
 
 1. Run `npm run generate:secrets`. Save the generated `ADMIN_PASSPHRASE` privately. This command prints values but does not write files, upload secrets, or create Cloudflare resources.
 2. Copy `.dev.vars.example` to the ignored `.dev.vars` file and replace its three placeholders with only the generated `ADMIN_PASSWORD_HASH`, `SESSION_SIGNING_KEY`, and `INVITE_TOKEN` values. Never put `ADMIN_PASSPHRASE` in `.dev.vars`.
