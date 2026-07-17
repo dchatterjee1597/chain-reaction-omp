@@ -169,7 +169,7 @@ Use the assigned production URL and fresh, separate browser profiles. Record the
 13. Inspect only bounded safe Worker logs. Confirm no passphrase, verifier, signing key, invitation token, cookie, session credential, or complete request headers appear in browser console, URLs, or logs.
 14. Confirm application health and record the smoke result. Delete `.production-secrets.json` and confirm it is absent.
 
-Only after every step passes may the invitation URL be shared with friends.
+Only after every step passes and the deployment record receives final independent review may the invitation URL be shared with friends.
 
 ## 10. Normal operation, observability, and later releases
 
@@ -189,3 +189,24 @@ For later releases, repeat local validation and independent review. `versions up
 Rollback becomes possible only after a later deployment has a previously deployed compatible version. Inspect deployments/versions read-only, verify there is no intervening Durable Object lifecycle change or incompatible persisted-data change, and obtain explicit approval before running a rollback.
 
 Never use rollback as destructive storage recovery. Cloudflare leaves connected resources unchanged, and rollback is disallowed across a Durable Object class lifecycle change. If compatibility is uncertain, stop and investigate instead of deleting or recreating state.
+
+## 12. First-deployment completion record
+
+The controlled first deployment completed on 2026-07-18 from commit `eda10c1 — Prepare controlled first deployment`:
+
+- Base URL: `https://chain-reaction-omp.dchatterjee1597.workers.dev`
+- Administrator entry: `https://chain-reaction-omp.dchatterjee1597.workers.dev/admin`
+- Active version: `05e73176-6ed7-4b26-a7b7-e243ec668664` (version 1)
+- Active deployment: `a115a9dc-b754-440b-a85f-601bf3a184fa`
+- Traffic: one active version at 100%
+- Durable Object migration: tag `v1` applied with `GAME_ROOM`/`GameRoom`
+- Worker secrets: all three required values supplied together; `ADMIN_PASSPHRASE` was not uploaded
+- Assets and configured observability: enabled and smoke-verified
+- Public route/header/privacy checks: passed
+- Owner-operated administrator-and-guest match, restoration, End Game, lobby reset, console, and observability checks: passed
+- Temporary `.production-secrets.json`: deleted and confirmed untracked; `.dev.vars` absent
+- Complete invitation URL: saved privately and intentionally not recorded here
+
+The first command attempt uploaded three reviewed assets but stopped before any version or deployment because the account initially lacked a `workers.dev` subdomain. After the owner created that subdomain and approved one retry, the same exact command succeeded. There were two command attempts, one created version, and one active deployment. No separate secret upload, additional Worker, custom domain, destructive recovery, commit, or push occurred.
+
+The deployment is smoke-verified but still awaits final independent review before the private invitation is shared.

@@ -471,3 +471,24 @@ Stage 9C1 validation recorded on 2026-07-17:
 - `npm audit`: passed with 0 vulnerabilities in 2.3 s.
 - Final cleanup confirmed no `.e2e-runtime`, `.release-bundle`, `worker-startup.cpuprofile`, `.production-secrets.json`, real `.dev.vars`, stale failure trace, local E2E preview listener, or Playwright Chromium process remained. The intentional ignored Playwright last-run evidence reports `passed` with no failed tests.
 - Expected missing-local-secret warnings document the intended absence of production credentials. No credential generator CLI was run, no production secret file was created, and no remote mutation command was executed.
+
+### Stage 9C2 — Controlled first production deployment and smoke acceptance
+
+Status: **deployed; production smoke passed; awaiting final independent review before invitation sharing**
+
+- [x] Revalidate clean `main` at `eda10c1 — Prepare controlled first deployment`, preserve `SPEC.md`, and confirm the accepted 220 Worker/domain, 153 client, 373 aggregate, and four-journey browser baselines.
+- [x] Complete the full pre-deployment gate: 220 Worker/domain tests in 22.56 s, 153 client tests in 28.38 s, 373 aggregate tests in 58.0 s, four Playwright journeys in 228.5 s with the genuine three-minute timeout, production build in 4.4 s, aggregate check in 95.2 s, bundle dry run in 3.4 s, and complete release check in 300.7 s. Startup analysis measured 70.077 ms start-to-end; its profile was deleted. `npm audit` reported zero vulnerabilities.
+- [x] Confirm the authenticated owner account and absence of a prior Worker/deployment/version through read-only Wrangler inspection before credential generation.
+- [x] Keep credential generation owner-controlled. Validate `.production-secrets.json` without printing values: exactly the three required fields, accepted 58/43/43-character formats, and no `ADMIN_PASSPHRASE`.
+- [x] Obtain separate explicit confirmations for credential preparation and immediately before the exact deploy command. No secret value or complete invitation URL entered Codex, Git, documentation, screenshots, or logs.
+- [x] Record the first attempt's bounded failure: Wrangler uploaded three reviewed assets, then Cloudflare rejected Worker creation with code 10063 because the account had no `workers.dev` subdomain. Read-only inspection found zero versions and zero deployments, so the command was not blindly rerun.
+- [x] After the owner created the account's `workers.dev` subdomain and explicitly approved one retry, deploy commit `eda10c1` on 2026-07-18 (2026-07-17T20:20:26Z) at `https://chain-reaction-omp.dchatterjee1597.workers.dev`.
+- [x] Supply `ADMIN_PASSWORD_HASH`, `SESSION_SIGNING_KEY`, and `INVITE_TOKEN` together through the approved secrets file; never upload `ADMIN_PASSPHRASE`. Apply migration tag `v1`, retain `GAME_ROOM`/`GameRoom`, upload the reviewed assets, and enable configured observability.
+- [x] Record active version `05e73176-6ed7-4b26-a7b7-e243ec668664` and deployment `a115a9dc-b754-440b-a85f-601bf3a184fa`. Read-only verification found version number 1, one active deployment, 100% traffic, and no generated preview.
+- [x] Pass unauthenticated production checks for health, `/`, `/admin`, clean `/join`, exact unavailable state, extended-query rejection, invalid-invitation privacy, security headers, JavaScript/CSS assets, SPA-safe missing-source-map handling, production preview exclusion, zero server errors, and no secret/test marker leakage.
+- [x] Pass all 26 owner-operated administrator-and-guest smoke steps: login, private invitation exchange and URL cleaning, admission, synchronized lobby, readiness, Start Game, 11 × 6/66-cell board, randomized order and unique colours, legal move synchronization, same-browser guest and administrator restoration, End Game, lobby reset, Not Ready reset, and clean browser console.
+- [x] Confirm through the Cloudflare dashboard that observability is enabled, no unhandled Worker or repeated Durable Object initialization errors occurred, no secret/cookie/invitation material was logged, and diagnostics remained bounded.
+- [x] Save the administrator and complete invitation entries privately, delete `.production-secrets.json`, confirm `.dev.vars` absent and the temporary file never tracked, and do not retrieve secrets from Cloudflare.
+- [x] Use two deploy attempts in total: one pre-version failure and one explicitly approved successful retry. Create no additional Worker, custom domain, version, or deployment; run no separate secret command; delete or reset no Durable Object/SQLite state; commit and push nothing.
+
+The private invitation may be shared only after final independent review. Stage 9C2 is deployed and smoke-verified but is not yet marked accepted by the project owner.

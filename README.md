@@ -95,13 +95,19 @@ The serial Playwright release suite builds the production application and runs i
 
 The suite covers production routes and headers, invitation privacy, administrator authentication, denied and approved admissions, lobby/start behavior, a real match/cascade/victory, reconnection and duplicate-tab paths, late spectators, reduced motion, End Game during a cascade, and the unshortened three-minute administrator timeout. Direct `/join` and exact `/join?state=unavailable` serve only the generic static shell; unexpected query parameters retain a generic 404. The release-bundle verifier invokes only Wrangler's local `deploy --dry-run --outdir` path and scans the output for credential leakage before cleaning it up.
 
-Stage 9A is committed as `abc4fbf — Implement end-to-end release hardening`; the application has not been deployed. No production credential, remote secret, Worker version, traffic change, or Cloudflare production state is created by the release commands.
+Stage 9A is committed as `abc4fbf — Implement end-to-end release hardening`. Its release commands remain local-only and create no production credential, remote secret, Worker version, traffic change, or Cloudflare production state. The later controlled Stage 9C2 deployment is recorded below.
 
 ## Stage 9C1 production preflight
 
 Stage 9C1 is documentation, local release validation, and read-only Cloudflare inspection only. Current Cloudflare behavior requires a new Worker to be created with `wrangler deploy`, and a version containing the accepted initial Durable Object lifecycle migration cannot be created with `wrangler versions upload`. Durable Object Workers also receive no version preview URL.
 
-The separately gated Stage 9C2 plan therefore uses one explicitly approved `wrangler deploy --secrets-file .production-secrets.json --strict` operation to upload the reviewed code/assets and all three Worker secrets together, create the first deployment, apply the atomic migration, and enable live `workers.dev` traffic. Do not generate production credentials or create `.production-secrets.json` during Stage 9C1. Follow every approval and smoke-test step in `docs/DEPLOYMENT.md`; do not improvise with sequential secret commands or a placeholder deployment.
+The separately gated Stage 9C2 plan therefore used an explicitly approved `wrangler deploy --secrets-file .production-secrets.json --strict` operation to upload the reviewed code/assets and all three Worker secrets together, create the first deployment, apply the atomic migration, and enable live `workers.dev` traffic. Stage 9C1 itself generated no credential and performed no remote mutation.
+
+## Stage 9C2 production deployment
+
+Commit `eda10c1 — Prepare controlled first deployment` is deployed at [https://chain-reaction-omp.dchatterjee1597.workers.dev](https://chain-reaction-omp.dchatterjee1597.workers.dev). The normal administrator entry point is [https://chain-reaction-omp.dchatterjee1597.workers.dev/admin](https://chain-reaction-omp.dchatterjee1597.workers.dev/admin).
+
+Normal game operation requires no terminal command. The administrator credential and complete invitation URL remain private password-manager material and must never enter source control, documentation, logs, screenshots, or chat. Do not deploy during an active match. Future releases require the same local validation, independent review, Durable Object migration compatibility review, and explicit production approval. The first production smoke passed, but the private invitation must not be shared until the final independent review is complete.
 
 ## Manual two-browser realtime test
 
