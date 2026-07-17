@@ -258,6 +258,22 @@ describe("turn, roster, and lock presentation", () => {
       expect.stringContaining(GAME_GUEST.username),
       expect.stringContaining(GAME_ELIMINATED.username),
     ]);
+    const colourMarkers = Array.from(
+      container.querySelectorAll(".match-player-row__colour"),
+    );
+    expect(colourMarkers).toHaveLength(3);
+    expect(
+      colourMarkers.every(
+        (marker) =>
+          marker.getAttribute("aria-hidden") === "true" &&
+          !marker.hasAttribute("aria-label"),
+      ),
+    ).toBe(true);
+    expect(
+      colourMarkers.map((marker) =>
+        (marker as HTMLElement).style.getPropertyValue("--player-colour"),
+      ),
+    ).toEqual(["#3B82F6", "#22C55E", "#FF5D73"]);
     const currentRow = container.querySelector('[data-current-turn="true"]');
     expect(currentRow?.textContent).toContain("Current turn");
     expect(currentRow?.querySelector("strong")?.textContent).toBe(

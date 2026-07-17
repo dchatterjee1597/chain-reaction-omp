@@ -17,6 +17,9 @@ export function MatchSidebar({
   statusText,
   endGamePending,
   endGameDisabled,
+  admissionPendingId,
+  admissionControlsDisabled,
+  onAdmissionDecision,
   onEndGame,
   holdNowOverride,
 }: Readonly<{
@@ -24,6 +27,12 @@ export function MatchSidebar({
   statusText: string;
   endGamePending: boolean;
   endGameDisabled: boolean;
+  admissionPendingId: string | null;
+  admissionControlsDisabled: boolean;
+  onAdmissionDecision: (
+    pendingAdmissionId: string,
+    decision: "ACCEPT" | "DENY",
+  ) => void;
   onEndGame: () => void;
   holdNowOverride?: number | undefined;
 }>) {
@@ -38,6 +47,7 @@ export function MatchSidebar({
   const spectators = snapshot.lobby.roster.filter(
     ({ id }) => !playerIds.has(id),
   );
+  const roomFull = snapshot.lobby.roster.length >= 8;
 
   return (
     <aside className="match-sidebar" aria-label="Match details">
@@ -117,16 +127,67 @@ export function MatchSidebar({
       )}
 
       {snapshot.category === "ADMIN" && snapshot.lobby.phase === "RUNNING" ? (
-        <section className="match-admin-control" aria-label="Administrator">
-          <button
-            className="button button--danger button--full game-end-button"
-            type="button"
-            disabled={endGameDisabled}
-            onClick={onEndGame}
-          >
-            {endGamePending ? "Ending game…" : "End Game"}
-          </button>
-        </section>
+        <>
+          {snapshot.pendingAdmissions.length === 0 ? null : (
+            <section
+              className="match-roster"
+              aria-labelledby="match-pending-admissions-title"
+            >
+              <h2 id="match-pending-admissions-title">
+                Pending admission requests
+              </h2>
+              <ul className="pending-list">
+                {snapshot.pendingAdmissions.map((pending) => (
+                  <li key={pending.id} className="pending-item">
+                    <strong>{pending.proposedUsername}</strong>
+                    <div className="button-row button-row--compact">
+                      <button
+                        className="button button--success"
+                        type="button"
+                        disabled={
+                          admissionControlsDisabled ||
+                          roomFull ||
+                          admissionPendingId === pending.id
+                        }
+                        title={
+                          roomFull ? "The approved room is full" : undefined
+                        }
+                        onClick={() => {
+                          onAdmissionDecision(pending.id, "ACCEPT");
+                        }}
+                      >
+                        Accept
+                      </button>
+                      <button
+                        className="button button--danger-quiet"
+                        type="button"
+                        disabled={
+                          admissionControlsDisabled ||
+                          admissionPendingId === pending.id
+                        }
+                        onClick={() => {
+                          onAdmissionDecision(pending.id, "DENY");
+                        }}
+                      >
+                        Deny
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <section className="match-admin-control" aria-label="Administrator">
+            <button
+              className="button button--danger button--full game-end-button"
+              type="button"
+              disabled={endGameDisabled}
+              onClick={onEndGame}
+            >
+              {endGamePending ? "Ending game…" : "End Game"}
+            </button>
+          </section>
+        </>
       ) : null}
     </aside>
   );
@@ -166,7 +227,7 @@ function MatchPlayerRow({
       <span
         className="match-player-row__colour"
         style={colourStyle}
-        aria-label={`Assigned colour ${player.colour}`}
+        aria-hidden="true"
       />
       <div className="match-player-row__body">
         <div className="match-player-row__identity">

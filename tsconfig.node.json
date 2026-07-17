@@ -26,6 +26,7 @@
     "vite.config.ts",
     "vitest.config.ts",
     "vitest.client.config.ts",
+    "playwright.config.ts",
     "eslint.config.js"
   ]
 }

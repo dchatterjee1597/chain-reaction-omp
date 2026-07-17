@@ -193,7 +193,12 @@ describe("Milestone 3 security primitives", () => {
     expect(output).toContain("Save ADMIN_PASSPHRASE privately");
     expect(output).toContain("Never place ADMIN_PASSPHRASE in .dev.vars");
     expect(output).toContain("WORKER SECRETS");
-    expect(output).toContain("does not invoke Wrangler, deploy, write files");
+    expect(output).toContain(
+      "Only ADMIN_PASSWORD_HASH, SESSION_SIGNING_KEY, and INVITE_TOKEN are Worker secrets",
+    );
+    expect(output).toContain("Follow docs/DEPLOYMENT.md");
+    expect(output).toContain("performs no provisioning");
+    expect(output).not.toContain("wrangler secret put");
     expect(output).toContain("ADMIN_PASSWORD_HASH=");
   });
 });

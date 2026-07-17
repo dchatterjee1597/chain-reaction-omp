@@ -27,12 +27,14 @@ function createEnvironment(overrides: Partial<Env> = {}): TestEnvironment {
     getByName: () => env.GAME_ROOM.getByName(roomName),
   } as unknown as Env["GAME_ROOM"];
   const assets = {
-    fetch: () =>
+    fetch: (request: Request) =>
       Promise.resolve(
-        new Response(
-          '<!doctype html><title>Private game</title><link rel="stylesheet" href="/assets/app.css"><script type="module" src="/assets/app.js"></script>',
-          { headers: { "Content-Type": "text/html; charset=utf-8" } },
-        ),
+        new URL(request.url).pathname === "/"
+          ? new Response(
+              '<!doctype html><title>Private game</title><link rel="stylesheet" href="/assets/app.css"><script type="module" src="/assets/app.js"></script>',
+              { headers: { "Content-Type": "text/html; charset=utf-8" } },
+            )
+          : new Response(null, { status: 404 }),
       ),
   } as unknown as Fetcher;
   return {
@@ -486,13 +488,24 @@ describe("Milestone 3 Worker authentication and admission", () => {
     );
   });
 
-  it("does not expose the clean join flow without invitation or guest access", async () => {
-    const testEnv = createEnvironment();
-    const response = await fetchWorker(testEnv, "/join");
-    expect(response.status).toBe(404);
-    await expect(response.json()).resolves.toEqual({
-      error: "Invitation unavailable",
-    });
+  it("serves only the generic application shell for a direct clean join", async () => {
+    const noRoomLookup = {
+      getByName: () => {
+        throw new Error("A static generic shell must not access the room.");
+      },
+    } as unknown as Env["GAME_ROOM"];
+    const testEnv = createEnvironment({ GAME_ROOM: noRoomLookup });
+    for (const path of ["/join", "/join?state=unavailable"]) {
+      const response = await fetchWorker(testEnv, path);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Content-Type")).toContain("text/html");
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      const html = await response.text();
+      expect(html).toContain("Private game");
+      expect(html).not.toMatch(
+        /hostAvailable|roomFull|roomRevision|participants|pendingAdmissions/iu,
+      );
+    }
     expect(
       (await fetchWorker(testEnv, "/join?state=unavailable&unexpected=true"))
         .status,

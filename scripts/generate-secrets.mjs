@@ -62,12 +62,10 @@ export function formatSecretOutput(values) {
     `SESSION_SIGNING_KEY="${values.SESSION_SIGNING_KEY}"`,
     `INVITE_TOKEN="${values.INVITE_TOKEN}"`,
     "",
-    "For local development, copy only the three WORKER SECRETS lines into the ignored .dev.vars file.",
-    "For a future deployment, provide only those three values interactively with:",
-    "  npx wrangler secret put ADMIN_PASSWORD_HASH",
-    "  npx wrangler secret put SESSION_SIGNING_KEY",
-    "  npx wrangler secret put INVITE_TOKEN",
-    "This tool does not invoke Wrangler, deploy, write files, or change Cloudflare resources.",
+    "Only ADMIN_PASSWORD_HASH, SESSION_SIGNING_KEY, and INVITE_TOKEN are Worker secrets.",
+    "Never upload ADMIN_PASSPHRASE or place it in .dev.vars.",
+    "Follow docs/DEPLOYMENT.md for the reviewed, separately approved production provisioning workflow.",
+    "This tool performs no provisioning: it does not invoke Wrangler, deploy, write files, or change Cloudflare resources.",
   ].join("\n");
 }
 

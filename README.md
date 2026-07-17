@@ -6,21 +6,26 @@ Private, desktop-browser Chain Reaction multiplayer application for Cloudflare W
 
 ```text
 npm run dev          Local Vite + Workers development
-npm test             Run the Cloudflare Workers test suite once
+npm test             Run Worker/domain and client component suites once
 npm run test:watch   Run tests in watch mode
+npm run install:e2e-browser  Install the pinned Playwright Chromium browser
+npm run test:e2e             Run serial production-build browser acceptance
+npm run test:e2e:headed      Run the same browser acceptance with visible Chromium
 npm run typecheck    Check generated bindings and strict TypeScript projects
 npm run lint         Run ESLint
 npm run format       Format tracked source/configuration files
 npm run format:check Check formatting without modifying files
 npm run build        Create the production Worker and frontend build
 npm run check        Run all non-deployment checks
+npm run check:bundle Verify a local non-deploying Wrangler release bundle
+npm run check:release Run checks, browser acceptance, and bundle verification
 ```
 
-`npm run deploy` exists for the eventual reviewed deployment workflow. Do not run it until the project owner explicitly authorizes deployment.
+See [`docs/RELEASE_ACCEPTANCE.md`](docs/RELEASE_ACCEPTANCE.md) for the Scenario A–P evidence matrix and [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the separately gated controlled-deployment runbook. `npm run deploy` exists for later normal operation; do not run it merely because Stage 9A passes. Production credential generation, remote secret upload, version creation, and live deployment each require explicit project-owner approval.
 
 ## Local secrets
 
-Copy `.dev.vars.example` to `.dev.vars` and replace every placeholder when a later milestone needs local authentication. `.dev.vars`, `.env*`, Wrangler state, credentials, and diagnostic exports are ignored. Never commit real secrets.
+Copy `.dev.vars.example` to `.dev.vars` only for an explicitly approved local production-like test and replace every placeholder. Include only `ADMIN_PASSWORD_HASH`, `SESSION_SIGNING_KEY`, and `INVITE_TOKEN`; never include the owner-held `ADMIN_PASSPHRASE`. `.dev.vars`, `.env*`, Wrangler state, credentials, and diagnostic exports are ignored. Never commit real secrets.
 
 ## Milestone 5 realtime architecture
 
@@ -84,7 +89,13 @@ Validated persistence quarantine routes to a dedicated technical-unavailable pag
 
 The development-only `/__ui-preview` route includes fictional, socket-free administrator and guest victory, draw, error, hold, zero-countdown, End Game confirmation, and technical-unavailable fixtures using production components. Run `npm run dev`, open `/__ui-preview` at a desktop viewport, and stop the server afterward. Preview controls are local only and the preview makes no HTTP or WebSocket request.
 
-Browser end-to-end infrastructure, production hardening, deployment preparation, secrets, remote resources, and production operations remain deferred to Milestone 9. The application has not been deployed.
+## Milestone 9A release hardening
+
+The serial Playwright release suite builds the production application and runs it through the Cloudflare-compatible Vite preview with a real local Worker, Durable Object, cookies, WebSockets, and isolated Chromium contexts. The runner creates a unique ignored persistence directory for each invocation and removes it afterward. It uses deterministic test-only environment values, never reads `.dev.vars`, and provides no production test backdoor. Browser console warnings/page errors, serious or critical axe findings, horizontal overflow, and acceptance failures fail the run; retries are disabled.
+
+The suite covers production routes and headers, invitation privacy, administrator authentication, denied and approved admissions, lobby/start behavior, a real match/cascade/victory, reconnection and duplicate-tab paths, late spectators, reduced motion, End Game during a cascade, and the unshortened three-minute administrator timeout. Direct `/join` and exact `/join?state=unavailable` serve only the generic static shell; unexpected query parameters retain a generic 404. The release-bundle verifier invokes only Wrangler's local `deploy --dry-run --outdir` path and scans the output for credential leakage before cleaning it up.
+
+Stage 9A implementation is complete but is neither independently accepted nor deployed. No production credential, remote secret, Worker version, traffic change, or Cloudflare production state is created by the release commands. Follow the separate approval gates in `docs/DEPLOYMENT.md` for any future production operation.
 
 ## Manual two-browser realtime test
 

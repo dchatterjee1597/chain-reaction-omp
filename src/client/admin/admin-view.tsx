@@ -49,7 +49,7 @@ export function AdminLoginView({
             autoComplete="current-password"
             minLength={43}
             maxLength={43}
-            pattern="[A-Za-z0-9_-]{43}"
+            pattern="[A-Za-z0-9_\-]{43}"
             required
             disabled={action.pending}
             onChange={(event) => {

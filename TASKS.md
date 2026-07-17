@@ -394,7 +394,45 @@ Validation recorded on 2026-07-17:
 
 ## Milestone 9 — End-to-end testing, hardening, and deployment preparation
 
-Status: **not started**
+### Stage 9A — End-to-end release acceptance and deployment preparation
 
-- Implement browser end-to-end coverage for the acceptance scenarios, security/accessibility review, performance checks, startup profiling, production build verification, and deployment runbook.
-- Do not create production secrets, remote resources, or deploy without separate explicit project-owner approval.
+Status: **implementation complete; awaiting independent review and separate controlled-deployment approval**
+
+- [x] Add exact development pins `@playwright/test` 1.61.1 and `@axe-core/playwright` 4.12.1 with the matching lockfile changes; install Chromium separately through `npm run install:e2e-browser`.
+- [x] Add serial Playwright infrastructure with one worker, zero retries, deterministic test-only environment credentials, a unique ignored `.e2e-runtime` persistence directory per run, production `vite build`, Cloudflare-compatible Vite preview, automatic cleanup, and headed/headless commands.
+- [x] Exercise the actual Worker, Durable Object, SQLite persistence, static assets, cookies, WebSockets, and isolated Chromium contexts without mocks, production test backdoors, shortened production deadlines, or `.dev.vars` access.
+- [x] Cover production `GET /`, `/admin`, direct `/join`, the exact unavailable shell, strict extended-query rejection, security headers, invitation privacy, host-offline behavior, administrator authentication, secure cookies, denial, approval, and the pending-to-approved principal transition.
+- [x] Cover lobby roles/readiness, Start Game, the 66-cell 11 × 6 board, runtime-randomized player order and unique validated CSS colours, a legal move/turn progression, a silent opponent-cell activation, late-running spectator admission, same-context restoration, disconnected-current-player waiting, duplicate tabs, administrator hold/recovery, real victory/decisive-wave presentation, Return to Lobby, and the late spectator selecting Playing afterward.
+- [x] Cover reduced-motion cascade presentation, End Game during a real cascade, and the unshortened real three-minute administrator-timeout abort. Fail on unexpected browser warnings/page errors and serious or critical axe violations.
+- [x] Add practical room-capacity evidence at the authoritative layers: administrator plus seven approved guests occupy all eight positions; an additional pending request consumes no position; acceptance fails while full; removing one lobby guest frees a position; the request can then be accepted. Retain the client regression that disables Accept at capacity. A synthetic same-IP nine-browser flow is intentionally not used because the production admission limiter correctly throttles it.
+- [x] Fix the concrete ordinary invitation → pending admission → approved guest WebSocket lifecycle failure with the smallest authenticated-principal transition restart in `useSession`; retain a focused client regression proving the promoted guest connects under the new principal.
+- [x] Fix direct clean-join routing so plain `/join` and exact `/join?state=unavailable` serve the generic static application shell without a room lookup, while arbitrary/extended queries retain a generic non-leaking 404. Add permanent Worker regressions for response privacy and lookup independence.
+- [x] Fix the real `aria-prohibited-attr` finding by making the match colour bullet decorative (`aria-hidden`) and retaining textual current-turn, connection, administrator, local-user, and elimination indications. Assert unique colours through the validated computed CSS custom property and add a focused semantic regression.
+- [x] Retain visible native keyboard focus and test keyboard navigation/activation for administrator login. Verify 1366 × 768 and 1024 × 640 with no horizontal overflow.
+- [x] Correct the secret generator guidance while retaining 32-byte/43-character passphrase generation, `sha256-token$1$` hash output, random signing/invitation values, no file writes, and no Wrangler/deployment calls. Clearly keep `ADMIN_PASSPHRASE` owner-held and identify only the three Worker secrets.
+- [x] Add a non-deploying release-bundle verifier using explicit Wrangler `deploy --dry-run --outdir`, scan the bundle for test/credential leakage, and clean its ignored temporary directory.
+- [x] Create `docs/RELEASE_ACCEPTANCE.md` with honest browser, Worker/domain, client, prior-owner-visual, and remaining manual evidence for SPEC.md section 42.5 and Scenarios A–P.
+- [x] Create `docs/DEPLOYMENT.md` with separate local preflight, owner approval, credential generation, optional local configuration, remote secret/version upload, first live deployment, smoke, normal operation, safe observability, and conservative non-destructive rollback gates.
+- [x] Update README commands and release/deployment links while preserving the explicit statement that production has not been deployed.
+- [x] Preserve the accepted 369-test Milestone 8 baseline and add four focused regressions: one Worker/domain capacity transition and three client principal-transition/in-match-admission contracts. The final unit/integration total is 373 tests in 30 files: 220 Worker/domain and 153 client.
+- [x] Keep `SPEC.md` unchanged and perform no commit, push, deployment, credential generation, `.dev.vars` write, secret upload, or remote Cloudflare operation.
+
+Final validation is recorded after the complete Stage 9A matrix below; Stage 9A must not be marked accepted and version one must not be marked deployed without the remaining independent-review and controlled-deployment gates.
+
+Stage 9A final validation recorded on 2026-07-17:
+
+- `git diff --check`, `npm run typecheck`, `npm run lint`, and `npm run format:check`: passed. Wrangler-generated bindings remain current and all strict TypeScript projects compile; ESLint has zero warnings and every checked file is Prettier-clean.
+- `npm run test:worker`: 14 files and 220 Worker/domain tests passed in 12.80 s.
+- `npm run test:client`: 16 files and 153 client tests passed in 16.99 s.
+- `npm test`: all 30 files and 373 tests passed (220 Worker/domain and 153 client); the complete accepted 369-test baseline remains present.
+- `npm run test:e2e`: all four serial browser journeys passed in 3.5 minutes with one worker, zero retries, zero skips, and no test left not run. The genuine authoritative three-minute timeout test passed without shortening production behavior.
+- Browser acceptance passed at 1366 × 768 and 1024 × 640 with no horizontal overflow, unexpected browser console warning/page error, or serious/critical axe violation. Keyboard focus/activation, reduced motion, computed presentation colours, secure cookies, and the complete SPEC.md 42.5 journey list passed.
+- `npm run build`: production Worker and client builds passed; the Worker bundle was 238.96 kB (41.52 kB gzip) and the client JavaScript was 276.31 kB (81.65 kB gzip).
+- `npm run check`: passed in 67.9 s, including repeated typecheck, lint, format, 373-test, and production-build stages.
+- `npm run check:bundle`: passed in 3.1 s. Wrangler exited at `--dry-run`; two generated bundle files totaling 239,085 bytes were inspected with no test-only credential material, and the temporary directory was removed.
+- `npm run check:release`: passed in 280.6 s, including another complete 373-test aggregate, production build, four-journey 3.5-minute browser suite, and non-deploying release-bundle scan.
+- `npx wrangler check startup`: passed locally with Wrangler 4.111.0. The 405-byte CPU profile contained two nodes, two samples, and two time deltas totaling 67,120 microseconds; it was inspected, deleted, and confirmed absent.
+- `npm audit`: passed with 0 vulnerabilities.
+- Final cleanup confirmed no `.e2e-runtime`, `.release-bundle`, `worker-startup.cpuprofile`, real `.dev.vars`, local E2E preview listener, or Playwright Chromium process remained. Successful ignored Playwright HTML/report evidence contains no stale failure trace.
+- Expected missing-local-secret warnings document the intended absence of production credentials. No production credential was generated, no secret was uploaded, and no remote Cloudflare command was executed.
+- Branch and HEAD remain `main` at `e265531 — Implement administrator controls and exceptional outcomes`; all Stage 9A changes remain uncommitted. `SPEC.md` is unchanged.

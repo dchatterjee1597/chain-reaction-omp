@@ -256,6 +256,44 @@ describe("Return to Lobby action lifecycle", () => {
   });
 });
 
+describe("running-match admission controls", () => {
+  it("sends one authoritative approval without optimistically removing the request", () => {
+    const sent: ClientAction[] = [];
+    renderGame(createGameSnapshot(), {
+      sendAction(action) {
+        sent.push(action);
+        return true;
+      },
+    });
+    expect(
+      screen.getByRole("heading", { name: "Pending admission requests" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      protocolVersion: PROTOCOL_VERSION,
+      type: "ADMIN_ACCEPT_REQUEST",
+      payload: { pendingAdmissionId: "pending-not-a-spectator" },
+    });
+    expect(screen.getByText("Pending Person")).toBeTruthy();
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Accept" })
+        .disabled,
+    ).toBe(true);
+  });
+
+  it("does not disclose administrator admission controls to guests", () => {
+    renderGame(
+      createGameSnapshot({
+        category: "GUEST",
+        localParticipantId: GAME_GUEST.id,
+      }),
+    );
+    expect(screen.queryByText("Pending Person")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+  });
+});
+
 describe("administrator hold and exceptional animation integration", () => {
   it("updates at one-second precision in a non-live region and cleans up its interval", async () => {
     vi.useFakeTimers();

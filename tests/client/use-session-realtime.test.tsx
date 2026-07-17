@@ -8,7 +8,7 @@ import {
   type FullSnapshot,
   type ServerEvent,
 } from "../../src/shared/protocol";
-import { createAdminSession } from "./fixtures";
+import { createAdminSession, createGuestSession } from "./fixtures";
 import { createGameSnapshot } from "./game-fixtures";
 
 vi.mock("../../src/client/api/client", () => ({
@@ -393,6 +393,60 @@ describe("synchronized session store", () => {
     });
     expect(result.current.connectionState).toBeNull();
     expect(socket?.readyState).toBe(3);
+    unmount();
+  });
+
+  it("restarts realtime with the promoted guest principal after approval", async () => {
+    const pending = {
+      category: "PENDING_ADMISSION" as const,
+      requestId: "pending-approved",
+      proposedUsername: "Approved Guest",
+      expiresAt: Date.now() + 60_000,
+    };
+    vi.mocked(getSession)
+      .mockResolvedValueOnce(pending)
+      .mockResolvedValue(createGuestSession());
+    const { result, unmount } = renderHook(() => useSession());
+    await flushSessionLoad();
+    const pendingSocket = HookWebSocket.instances[0];
+
+    act(() => {
+      pendingSocket?.open();
+      pendingSocket?.receive(
+        fullSnapshotEvent(
+          {
+            category: "PENDING_ADMISSION",
+            request: {
+              id: "pending-approved",
+              proposedUsername: "Approved Guest",
+              expiresAt: pending.expiresAt,
+              status: "PENDING",
+            },
+            hostAvailable: true,
+            admissionAvailable: true,
+            roomFull: false,
+            roomPhase: "LOBBY",
+          },
+          2,
+        ),
+      );
+      pendingSocket?.receive({
+        protocolVersion: PROTOCOL_VERSION,
+        type: "ADMISSION_DECIDED",
+        roomRevision: 3,
+        matchId: null,
+        payload: {
+          pendingAdmissionId: "pending-approved",
+          decision: "APPROVED",
+          retryAfterSeconds: null,
+        },
+      });
+    });
+    await flushSessionLoad();
+
+    expect(pendingSocket?.readyState).toBe(3);
+    expect(HookWebSocket.instances).toHaveLength(2);
+    expect(result.current.session).toMatchObject({ category: "GUEST" });
     unmount();
   });
 });

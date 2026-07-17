@@ -10,6 +10,10 @@ export default tseslint.config(
     ignores: [
       "coverage/**",
       "dist/**",
+      "playwright-report/**",
+      "test-results/**",
+      ".e2e-runtime/**",
+      ".release-bundle/**",
       "node_modules/**",
       ".wrangler/**",
       "worker-configuration.d.ts",
@@ -40,6 +44,7 @@ export default tseslint.config(
           "./tsconfig.node.json",
           "./tests/tsconfig.json",
           "./tests/tsconfig.client.json",
+          "./tests/tsconfig.e2e.json",
         ],
         tsconfigRootDir: import.meta.dirname,
       },

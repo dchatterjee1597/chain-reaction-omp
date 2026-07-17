@@ -91,6 +91,12 @@ function supportsRealtime(session: SessionSummary): boolean {
   );
 }
 
+function realtimePrincipal(session: SessionSummary | null): string | null {
+  return session !== null && supportsRealtime(session)
+    ? session.category
+    : null;
+}
+
 export function useSession(): SessionState {
   const [session, setSession] = useState<SessionSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -117,6 +123,17 @@ export function useSession(): SessionState {
     const poller = createSessionPoller({
       load: getSession,
       onSession(nextSession) {
+        if (
+          realtimePrincipal(latestSessionRef.current) !==
+          realtimePrincipal(nextSession)
+        ) {
+          transportRef.current?.stop();
+          transportRef.current = null;
+          setRealtimeSnapshot(null);
+          setMovePresentation(null);
+          setConnectionState(null);
+          setSynchronizationState(null);
+        }
         latestSessionRef.current = nextSession;
         setSession(nextSession);
         setLoading(false);
@@ -144,6 +161,8 @@ export function useSession(): SessionState {
                 setSession(invalidated);
                 setRealtimeSnapshot(null);
                 setMovePresentation(null);
+                transportRef.current?.stop();
+                transportRef.current = null;
               }
               if (state.connectionState === "TECHNICAL_UNAVAILABLE") {
                 const unavailable: SessionSummary = {
@@ -217,6 +236,8 @@ export function useSession(): SessionState {
               if (event.type !== "ADMISSION_DECIDED") {
                 return;
               }
+              transportRef.current?.stop();
+              transportRef.current = null;
               if (event.payload.decision === "DENIED") {
                 const denied: SessionSummary = {
                   category: "DENIED_ADMISSION",
@@ -228,7 +249,6 @@ export function useSession(): SessionState {
                 setSynchronizationState(null);
                 setRealtimeSnapshot(null);
                 setMovePresentation(null);
-                transportRef.current?.stop();
               } else if (event.payload.decision === "EXPIRED") {
                 const unavailable: SessionSummary = {
                   category: "UNAUTHENTICATED",
@@ -239,7 +259,12 @@ export function useSession(): SessionState {
                 setSynchronizationState(null);
                 setRealtimeSnapshot(null);
                 setMovePresentation(null);
-                transportRef.current?.stop();
+              } else {
+                setConnectionState(null);
+                setSynchronizationState(null);
+                setRealtimeSnapshot(null);
+                setMovePresentation(null);
+                poller.refresh();
               }
             },
           });

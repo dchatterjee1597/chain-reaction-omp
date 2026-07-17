@@ -244,6 +244,44 @@ describe("Milestone 3 room admission domain", () => {
     });
   });
 
+  it("keeps a ninth request pending until an approved guest is removed", () => {
+    const pending = submit(createReadyLobby(7)).aggregate;
+    const finalOccupant = createParticipant(7);
+    const full: RoomAggregate = {
+      ...pending,
+      room: {
+        ...pending.room,
+        participants: [...pending.room.participants, finalOccupant],
+      },
+    };
+
+    const rejected = accepted(full);
+    expect(rejected.result).toMatchObject({
+      status: "REJECTED",
+      code: "ROOM_FULL",
+    });
+    expect(rejected.aggregate.room.participants).toHaveLength(8);
+    expect(rejected.aggregate.room.pendingAdmissions).toHaveLength(1);
+
+    const removed = applyRoomCommand(
+      rejected.aggregate,
+      {
+        type: "REMOVE_APPROVED_GUEST",
+        clientActionId: "free-capacity",
+        actor: { type: "ADMIN", participantId: "admin" },
+        participantId: finalOccupant.id,
+      },
+      createTestServices({ now: NOW }),
+    );
+    expect(removed.result.status).toBe("APPLIED");
+    expect(removed.aggregate.room.participants).toHaveLength(7);
+
+    const admitted = accepted(removed.aggregate);
+    expect(admitted.result.status).toBe("APPLIED");
+    expect(admitted.aggregate.room.participants).toHaveLength(8);
+    expect(admitted.aggregate.room.pendingAdmissions).toEqual([]);
+  });
+
   it("accepts during RUNNING as a spectator outside the fixed match roster", () => {
     const withPending = submit(createReadyLobby()).aggregate;
     const running = startReadyLobby(

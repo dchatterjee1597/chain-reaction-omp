@@ -45,6 +45,12 @@ type PendingAction =
       type: "ADMIN_RETURN_TO_LOBBY";
       clientActionId: string;
       matchId: string;
+    }>
+  | Readonly<{
+      type: "ADMIN_ACCEPT_REQUEST" | "ADMIN_DENY_REQUEST";
+      clientActionId: string;
+      matchId: string;
+      pendingAdmissionId: string;
     }>;
 
 export type GameController = Readonly<{
@@ -169,7 +175,12 @@ export function GameInterface({
           pendingAction.boardKey !== boardKey
         : pendingAction.type === "ADMIN_END_GAME"
           ? snapshot.lobby.phase !== "RUNNING"
-          : snapshot.lobby.phase !== "FINISHED"));
+          : pendingAction.type === "ADMIN_RETURN_TO_LOBBY"
+            ? snapshot.lobby.phase !== "FINISHED"
+            : snapshot.category !== "ADMIN" ||
+              !snapshot.pendingAdmissions.some(
+                ({ id }) => id === pendingAction.pendingAdmissionId,
+              )));
   const activePendingAction =
     transportSafe && !pendingRejected && !pendingReconciled
       ? pendingAction
@@ -307,6 +318,37 @@ export function GameInterface({
     }
   };
 
+  const decideAdmission = (
+    pendingAdmissionId: string,
+    decision: "ACCEPT" | "DENY",
+  ): void => {
+    if (
+      snapshot.category !== "ADMIN" ||
+      snapshot.lobby.phase !== "RUNNING" ||
+      !transportSafe ||
+      activePendingAction !== null
+    ) {
+      return;
+    }
+    const clientActionId = createClientActionId();
+    const type =
+      decision === "ACCEPT" ? "ADMIN_ACCEPT_REQUEST" : "ADMIN_DENY_REQUEST";
+    if (
+      sendAction({
+        protocolVersion: PROTOCOL_VERSION,
+        type,
+        payload: { clientActionId, pendingAdmissionId },
+      })
+    ) {
+      setPendingAction({
+        type,
+        clientActionId,
+        matchId: match.matchId,
+        pendingAdmissionId,
+      });
+    }
+  };
+
   return (
     <div className="game-layout">
       <MatchSidebar
@@ -314,6 +356,16 @@ export function GameInterface({
         statusText={statusText}
         endGamePending={activePendingAction?.type === "ADMIN_END_GAME"}
         endGameDisabled={!transportSafe || activePendingAction !== null}
+        admissionPendingId={
+          activePendingAction?.type === "ADMIN_ACCEPT_REQUEST" ||
+          activePendingAction?.type === "ADMIN_DENY_REQUEST"
+            ? activePendingAction.pendingAdmissionId
+            : null
+        }
+        admissionControlsDisabled={
+          !transportSafe || activePendingAction !== null
+        }
+        onAdmissionDecision={decideAdmission}
         onEndGame={() => {
           setConfirmEndGame(true);
         }}

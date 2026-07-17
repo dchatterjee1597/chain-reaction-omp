@@ -406,15 +406,16 @@ async function cleanJoin(request: Request, env: Env): Promise<Response> {
   if (request.method !== "GET") {
     return apiError(405, "Method not allowed");
   }
-  if (new URL(request.url).search === "?state=unavailable") {
-    return secureAssetResponse(await env.ASSETS.fetch(request));
-  }
-  const verifiers = await requestVerifiers(request, env);
-  const summary = await roomStub(env).getSessionSummary(verifiers);
-  if (summary.category === "UNAUTHENTICATED" || summary.category === "ADMIN") {
+  const search = new URL(request.url).search;
+  if (search !== "" && search !== "?state=unavailable") {
     return apiError(404, "Invitation unavailable");
   }
-  return secureAssetResponse(await env.ASSETS.fetch(request));
+  return secureAssetResponse(await fetchApplicationShell(request, env));
+}
+
+function fetchApplicationShell(request: Request, env: Env): Promise<Response> {
+  const shellUrl = new URL("/", request.url);
+  return env.ASSETS.fetch(new Request(shellUrl, request));
 }
 
 async function sessionApi(request: Request, env: Env): Promise<Response> {

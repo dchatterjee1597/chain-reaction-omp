@@ -15,13 +15,18 @@
     "test:client": "vitest run --config vitest.client.config.ts",
     "test:watch": "vitest",
     "test:watch:client": "vitest --config vitest.client.config.ts",
+    "test:e2e": "node scripts/run-e2e.mjs",
+    "test:e2e:headed": "node scripts/run-e2e.mjs --headed",
+    "install:e2e-browser": "playwright install chromium",
     "typecheck": "wrangler types --check && tsc -b",
     "cf-typegen": "wrangler types",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "generate:secrets": "node scripts/generate-secrets.mjs",
+    "check:bundle": "node scripts/verify-release-bundle.mjs",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build",
+    "check:release": "npm run check && npm run test:e2e && npm run check:bundle",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
@@ -29,9 +34,11 @@
     "react-dom": "19.2.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.12.1",
     "@cloudflare/vite-plugin": "1.45.0",
     "@cloudflare/vitest-pool-workers": "0.18.5",
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.61.1",
     "@testing-library/react": "16.3.2",
     "@types/node": "26.1.1",
     "@types/react": "19.2.17",
