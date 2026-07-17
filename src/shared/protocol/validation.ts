@@ -7,6 +7,7 @@ import type {
   ClientAction,
   ClientActionType,
   FullSnapshot,
+  AdministratorTechnicalDiagnostic,
   LobbyPrerequisites,
   PendingAdmissionSummary,
   PublicLobbySnapshot,
@@ -130,6 +131,7 @@ function isLobby(value: unknown): value is PublicLobbySnapshot {
     "roomRevision",
     "currentParticipantId",
     "adminConnected",
+    "adminHoldExpiresAt",
     "roster",
     "prerequisites",
   ]);
@@ -139,6 +141,15 @@ function isLobby(value: unknown): value is PublicLobbySnapshot {
     isRevision(record.roomRevision) &&
     isOpaqueProtocolId(record.currentParticipantId) &&
     typeof record.adminConnected === "boolean" &&
+    (record.adminHoldExpiresAt === null ||
+      (isTimestamp(record.adminHoldExpiresAt) &&
+        record.phase === "RUNNING" &&
+        !record.adminConnected)) &&
+    !(
+      record.phase === "RUNNING" &&
+      !record.adminConnected &&
+      record.adminHoldExpiresAt === null
+    ) &&
     isRoster(record.roster) &&
     record.roster.some(({ id }) => id === record.currentParticipantId) &&
     isPrerequisites(record.prerequisites)
@@ -201,18 +212,37 @@ function isMatchOutcome(value: unknown): value is PublicMatchOutcome {
     );
   }
   if (value.type === "TECHNICAL_DRAW") {
-    return (
-      hasExactKeys(value, ["type", "code"]) &&
-      value.code === "CASCADE_CYCLE_DETECTED"
-    );
+    return hasExactKeys(value, ["type"]);
   }
+  return value.type === "TECHNICAL_ERROR" && hasExactKeys(value, ["type"]);
+}
+
+function isAdministratorTechnicalDiagnostic(
+  value: unknown,
+): value is AdministratorTechnicalDiagnostic {
+  const record = exactRecord(value, ["code", "diagnosticId"]);
   return (
-    value.type === "TECHNICAL_ERROR" &&
-    hasExactKeys(value, ["type", "code"]) &&
-    typeof value.code === "string" &&
-    value.code.length >= 1 &&
-    value.code.length <= 64
+    record !== null &&
+    typeof record.code === "string" &&
+    record.code.length >= 1 &&
+    record.code.length <= 64 &&
+    isOpaqueProtocolId(record.diagnosticId)
   );
+}
+
+function isPhaseMatchConsistent(
+  lobby: PublicLobbySnapshot,
+  match: PublicMatchSnapshot | null,
+): boolean {
+  if (lobby.phase === "LOBBY") {
+    return match === null;
+  }
+  if (match === null) {
+    return false;
+  }
+  return lobby.phase === "FINISHED"
+    ? match.outcome !== null
+    : match.outcome === null;
 }
 
 function isMatch(value: unknown): value is PublicMatchSnapshot {
@@ -280,7 +310,9 @@ function isMatch(value: unknown): value is PublicMatchSnapshot {
     typeof record.currentTurnOrderIndex === "number" &&
     Number.isSafeInteger(record.currentTurnOrderIndex) &&
     record.currentTurnOrderIndex >= 0 &&
-    record.currentTurnOrderIndex < record.players.length
+    record.currentTurnOrderIndex < record.players.length &&
+    (record.outcome?.type !== "VICTORY" ||
+      participantIds.has(record.outcome.winnerPlayerId))
   );
 }
 
@@ -296,6 +328,7 @@ function isFullSnapshot(value: unknown): value is FullSnapshot {
         "lobby",
         "pendingAdmissions",
         "match",
+        "technicalDiagnostic",
       ]) &&
       isParticipant(value.participant) &&
       value.participant.isAdmin &&
@@ -304,7 +337,14 @@ function isFullSnapshot(value: unknown): value is FullSnapshot {
       Array.isArray(value.pendingAdmissions) &&
       value.pendingAdmissions.length <= 32 &&
       value.pendingAdmissions.every(isPendingAdmission) &&
-      (value.match === null || isMatch(value.match))
+      (value.match === null || isMatch(value.match)) &&
+      isPhaseMatchConsistent(value.lobby, value.match) &&
+      (value.match?.outcome?.type === "TECHNICAL_DRAW" ||
+      value.match?.outcome?.type === "TECHNICAL_ERROR"
+        ? isAdministratorTechnicalDiagnostic(value.technicalDiagnostic) &&
+          (value.match.outcome.type !== "TECHNICAL_DRAW" ||
+            value.technicalDiagnostic.code === "CASCADE_CYCLE_DETECTED")
+        : value.technicalDiagnostic === null)
     );
   }
   if (value.category === "GUEST") {
@@ -314,7 +354,8 @@ function isFullSnapshot(value: unknown): value is FullSnapshot {
       !value.participant.isAdmin &&
       isLobby(value.lobby) &&
       value.lobby.currentParticipantId === value.participant.id &&
-      (value.match === null || isMatch(value.match))
+      (value.match === null || isMatch(value.match)) &&
+      isPhaseMatchConsistent(value.lobby, value.match)
     );
   }
   if (value.category === "PENDING_ADMISSION") {

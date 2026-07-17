@@ -26,6 +26,7 @@ export type PublicLobbySnapshot = Readonly<{
   roomRevision: number;
   currentParticipantId: string;
   adminConnected: boolean;
+  adminHoldExpiresAt: number | null;
   roster: readonly PublicParticipant[];
   prerequisites: LobbyPrerequisites;
 }>;
@@ -69,11 +70,13 @@ export type PublicMatchParticipant = Readonly<{
 
 export type PublicMatchOutcome =
   | Readonly<{ type: "VICTORY"; winnerPlayerId: string }>
-  | Readonly<{
-      type: "TECHNICAL_DRAW";
-      code: "CASCADE_CYCLE_DETECTED";
-    }>
-  | Readonly<{ type: "TECHNICAL_ERROR"; code: string }>;
+  | Readonly<{ type: "TECHNICAL_DRAW" }>
+  | Readonly<{ type: "TECHNICAL_ERROR" }>;
+
+export type AdministratorTechnicalDiagnostic = Readonly<{
+  code: string;
+  diagnosticId: string;
+}>;
 
 export type PublicMatchSnapshot = Readonly<{
   matchId: string;
@@ -92,6 +95,7 @@ export type AdministratorSnapshot = Readonly<{
   lobby: PublicLobbySnapshot;
   pendingAdmissions: readonly PendingAdmissionSummary[];
   match: PublicMatchSnapshot | null;
+  technicalDiagnostic: AdministratorTechnicalDiagnostic | null;
 }>;
 
 export type GuestSnapshot = Readonly<{

@@ -60,6 +60,7 @@ function adminFullSnapshot(roomRevision: number): FullSnapshot {
     lobby: session.lobby,
     pendingAdmissions: [],
     match: null,
+    technicalDiagnostic: null,
   };
 }
 

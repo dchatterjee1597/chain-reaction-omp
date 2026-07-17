@@ -135,6 +135,7 @@ function parseLobby(value: unknown): LobbySnapshot | null {
       "roomRevision",
       "currentParticipantId",
       "adminConnected",
+      "adminHoldExpiresAt",
       "roster",
       "prerequisites",
     ])
@@ -149,6 +150,15 @@ function parseLobby(value: unknown): LobbySnapshot | null {
     !isRevision(value.roomRevision) ||
     !isOpaqueId(value.currentParticipantId) ||
     typeof value.adminConnected !== "boolean" ||
+    !(
+      value.adminHoldExpiresAt === null ||
+      (isTimestamp(value.adminHoldExpiresAt) &&
+        phase === "RUNNING" &&
+        !value.adminConnected)
+    ) ||
+    (phase === "RUNNING" &&
+      !value.adminConnected &&
+      value.adminHoldExpiresAt === null) ||
     roster === null ||
     prerequisites === null ||
     !roster.some(({ id }) => id === value.currentParticipantId)
@@ -160,6 +170,7 @@ function parseLobby(value: unknown): LobbySnapshot | null {
     roomRevision: value.roomRevision,
     currentParticipantId: value.currentParticipantId,
     adminConnected: value.adminConnected,
+    adminHoldExpiresAt: value.adminHoldExpiresAt,
     roster,
     prerequisites,
   };
@@ -206,6 +217,22 @@ export function parseSessionSummary(value: unknown): SessionSummary | null {
   if (value.category === "UNAUTHENTICATED") {
     return hasExactKeys(value, ["category"])
       ? { category: "UNAUTHENTICATED" }
+      : null;
+  }
+  if (value.category === "TECHNICAL_UNAVAILABLE") {
+    if (hasExactKeys(value, ["category"])) {
+      return { category: "TECHNICAL_UNAVAILABLE" };
+    }
+    return hasExactKeys(value, ["category", "code", "diagnosticId"]) &&
+      typeof value.code === "string" &&
+      value.code.length >= 1 &&
+      value.code.length <= 64 &&
+      isOpaqueId(value.diagnosticId)
+      ? {
+          category: "TECHNICAL_UNAVAILABLE",
+          code: value.code,
+          diagnosticId: value.diagnosticId,
+        }
       : null;
   }
   if (value.category === "INVITATION_ACCESS") {

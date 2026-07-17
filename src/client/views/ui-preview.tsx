@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { LobbySnapshot } from "../api/types";
 import { PageLayout, SectionCard } from "../components/layout";
 import { StatusBanner } from "../components/status";
+import { TechnicalUnavailablePage } from "./static-pages";
 import { GameInterface } from "../game/game-view";
 import { OrbFormation } from "../game/orb-formation";
 import type { MovePresentationInput } from "../game/presentation";
@@ -13,6 +14,7 @@ import type {
   ProtocolBoard,
   ProtocolCascadeWave,
   PublicMatchParticipant,
+  PublicMatchOutcome,
   PublicParticipant,
 } from "../../shared/protocol";
 import { PROTOCOL_VERSION } from "../../shared/protocol";
@@ -60,6 +62,8 @@ const PREVIEW_ROSTER: readonly PublicParticipant[] = [
   },
 ];
 
+const PREVIEW_NOW = 1_800_000_000_000;
+
 const PREVIEW_PLAYERS: readonly PublicMatchParticipant[] = [
   {
     participantId: "preview-admin",
@@ -92,6 +96,7 @@ const PREVIEW_LOBBY: LobbySnapshot = {
   roomRevision: 42,
   currentParticipantId: "preview-admin",
   adminConnected: true,
+  adminHoldExpiresAt: null,
   roster: PREVIEW_ROSTER,
   prerequisites: {
     adminConnectedAndReady: true,
@@ -141,6 +146,9 @@ type PreviewOptions = Readonly<{
   board?: ProtocolBoard;
   matchId?: string;
   roomRevision?: number;
+  outcome?: PublicMatchOutcome | null;
+  technicalDiagnostic?: Readonly<{ code: string; diagnosticId: string }> | null;
+  adminHoldExpiresAt?: number | null;
 }>;
 
 function previewGameSnapshot(
@@ -162,6 +170,9 @@ function previewGameSnapshot(
       phase: options.phase ?? "RUNNING",
       currentParticipantId,
       adminConnected: options.adminConnected ?? true,
+      adminHoldExpiresAt:
+        options.adminHoldExpiresAt ??
+        (options.adminConnected === false ? PREVIEW_NOW + 179_000 : null),
       roster:
         options.adminConnected === false
           ? PREVIEW_ROSTER.map((entry) =>
@@ -179,11 +190,16 @@ function previewGameSnapshot(
       turnNumber: 12,
       substate: options.substate ?? "AWAITING_INPUT",
       openingRoundComplete: true,
-      outcome: null,
+      outcome: options.outcome ?? null,
     },
   } as const;
   return category === "ADMIN"
-    ? { category: "ADMIN", ...common, pendingAdmissions: [] }
+    ? {
+        category: "ADMIN",
+        ...common,
+        pendingAdmissions: [],
+        technicalDiagnostic: options.technicalDiagnostic ?? null,
+      }
     : { category: "GUEST", ...common };
 }
 
@@ -218,24 +234,67 @@ const GAME_PREVIEWS = [
     }),
   },
   {
-    title: "Administrator-disconnected hold",
-    snapshot: previewGameSnapshot({
-      category: "GUEST",
-      currentParticipantId: "preview-riley",
-      adminConnected: false,
-    }),
-  },
-  {
-    title: "Finished board",
-    snapshot: previewGameSnapshot({
-      category: "GUEST",
-      currentParticipantId: "preview-riley",
-      phase: "FINISHED",
-    }),
-  },
-  {
     title: "Administrator End Game control",
     snapshot: previewGameSnapshot({ currentTurnOrderIndex: 1 }),
+  },
+] as const;
+
+const RESULT_PREVIEWS = [
+  {
+    title: "Administrator victory result",
+    snapshot: previewGameSnapshot({
+      phase: "FINISHED",
+      outcome: { type: "VICTORY", winnerPlayerId: "preview-riley" },
+    }),
+  },
+  {
+    title: "Guest victory result",
+    snapshot: previewGameSnapshot({
+      category: "GUEST",
+      currentParticipantId: "preview-casey",
+      phase: "FINISHED",
+      outcome: { type: "VICTORY", winnerPlayerId: "preview-riley" },
+    }),
+  },
+  {
+    title: "Administrator technical draw",
+    snapshot: previewGameSnapshot({
+      phase: "FINISHED",
+      outcome: { type: "TECHNICAL_DRAW" },
+      technicalDiagnostic: {
+        code: "CASCADE_CYCLE_DETECTED",
+        diagnosticId: "preview-diagnostic-draw-001",
+      },
+    }),
+  },
+  {
+    title: "Guest technical draw",
+    snapshot: previewGameSnapshot({
+      category: "GUEST",
+      currentParticipantId: "preview-casey",
+      phase: "FINISHED",
+      outcome: { type: "TECHNICAL_DRAW" },
+    }),
+  },
+  {
+    title: "Administrator technical error",
+    snapshot: previewGameSnapshot({
+      phase: "FINISHED",
+      outcome: { type: "TECHNICAL_ERROR" },
+      technicalDiagnostic: {
+        code: "CASCADE_SAFETY_LIMIT_EXCEEDED",
+        diagnosticId: "preview-diagnostic-error-001",
+      },
+    }),
+  },
+  {
+    title: "Guest technical error",
+    snapshot: previewGameSnapshot({
+      category: "GUEST",
+      currentParticipantId: "preview-casey",
+      phase: "FINISHED",
+      outcome: { type: "TECHNICAL_ERROR" },
+    }),
   },
 ] as const;
 
@@ -243,8 +302,8 @@ export function UiPreviewPage() {
   return (
     <PageLayout
       eyebrow="Development only"
-      title="Milestone 7 UI preview"
-      description="Fictional socket-free fixtures using the production orb and cascade components. Replay controls mutate local preview state only."
+      title="Milestone 8 UI preview"
+      description="Fictional socket-free fixtures using production match, result, hold, and unavailable components. Preview controls mutate local state only."
       wide
     >
       <div className="preview-grid">
@@ -345,6 +404,82 @@ export function UiPreviewPage() {
             />
           </article>
         ))}
+      </section>
+
+      <section
+        className="preview-game-list"
+        aria-label="Milestone 8 result fixtures"
+      >
+        {RESULT_PREVIEWS.map(({ title, snapshot }) => (
+          <article className="preview-game-fixture" key={title}>
+            <h2>{title}</h2>
+            <GameInterface
+              snapshot={snapshot}
+              connectionState="CONNECTED"
+              synchronizationState="SYNCHRONIZED"
+              lastActionResult={null}
+              sendAction={() => false}
+            />
+          </article>
+        ))}
+        <article className="preview-game-fixture">
+          <h2>Administrator-disconnection hold</h2>
+          <GameInterface
+            snapshot={previewGameSnapshot({ adminConnected: false })}
+            connectionState="CONNECTED"
+            synchronizationState="SYNCHRONIZED"
+            lastActionResult={null}
+            holdNowOverride={PREVIEW_NOW}
+            sendAction={() => false}
+          />
+        </article>
+        <article className="preview-game-fixture">
+          <h2>Hold timer at zero</h2>
+          <GameInterface
+            snapshot={previewGameSnapshot({
+              category: "GUEST",
+              currentParticipantId: "preview-riley",
+              adminConnected: false,
+              adminHoldExpiresAt: PREVIEW_NOW,
+            })}
+            connectionState="CONNECTED"
+            synchronizationState="SYNCHRONIZED"
+            lastActionResult={null}
+            holdNowOverride={PREVIEW_NOW}
+            sendAction={() => false}
+          />
+        </article>
+        <article className="preview-game-fixture">
+          <h2>End Game confirmation during a cascade</h2>
+          <GameInterface
+            snapshot={previewGameSnapshot({ substate: "RESOLVING_CASCADE" })}
+            connectionState="CONNECTED"
+            synchronizationState="SYNCHRONIZED"
+            lastActionResult={null}
+            confirmEndGameInitially
+            sendAction={() => false}
+          />
+        </article>
+      </section>
+
+      <section
+        className="preview-unavailable-list"
+        aria-label="Technical unavailable fixtures"
+      >
+        <TechnicalUnavailablePage
+          session={{
+            category: "TECHNICAL_UNAVAILABLE",
+            code: "PERSISTED_STATE_INVALID",
+            diagnosticId: "preview-unavailable-admin-001",
+          }}
+          onRetry={() => undefined}
+          onReload={() => undefined}
+        />
+        <TechnicalUnavailablePage
+          session={{ category: "TECHNICAL_UNAVAILABLE" }}
+          onRetry={() => undefined}
+          onReload={() => undefined}
+        />
       </section>
 
       <LobbyView

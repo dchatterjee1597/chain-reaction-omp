@@ -92,6 +92,7 @@ describe("authenticated game routing", () => {
       lobby: lobbySession.lobby,
       pendingAdmissions: lobbySession.pendingAdmissions,
       match: null,
+      technicalDiagnostic: null,
     };
     currentState = state(lobbySession, lobbySnapshot);
     view.rerender(<App />);

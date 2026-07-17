@@ -6,6 +6,7 @@ import type {
   PublicMatchParticipant,
 } from "../../shared/protocol";
 import { ConnectionStatus } from "../components/status";
+import { AdminHoldStatus } from "./admin-hold-status";
 
 type GameSnapshot = AdministratorSnapshot | GuestSnapshot;
 type PlayerColourStyle = CSSProperties &
@@ -17,12 +18,14 @@ export function MatchSidebar({
   endGamePending,
   endGameDisabled,
   onEndGame,
+  holdNowOverride,
 }: Readonly<{
   snapshot: GameSnapshot;
   statusText: string;
   endGamePending: boolean;
   endGameDisabled: boolean;
   onEndGame: () => void;
+  holdNowOverride?: number | undefined;
 }>) {
   const match = snapshot.match;
   if (match === null) {
@@ -51,6 +54,12 @@ export function MatchSidebar({
         >
           {statusText}
         </p>
+        {snapshot.lobby.adminHoldExpiresAt === null ? null : (
+          <AdminHoldStatus
+            expiresAt={snapshot.lobby.adminHoldExpiresAt}
+            nowOverride={holdNowOverride}
+          />
+        )}
       </section>
 
       <section className="match-roster" aria-labelledby="active-players-title">

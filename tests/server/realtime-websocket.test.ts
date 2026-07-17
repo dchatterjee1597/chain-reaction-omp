@@ -11,6 +11,7 @@ import {
   WEB_SOCKET_CLOSE_CODES,
   parseServerEvent,
   type ClientAction,
+  type FullSnapshot,
   type ServerEvent,
 } from "../../src/shared/protocol";
 import { encodeBase64Url } from "../../src/server/security/encoding";
@@ -235,6 +236,18 @@ class MessageCollector {
       this.listeners.push(check);
     });
   }
+
+  has(type: ServerEvent["type"]): boolean {
+    return this.messages.some((event) => event.type === type);
+  }
+
+  discard(type: ServerEvent["type"]): void {
+    for (let index = this.messages.length - 1; index >= 0; index -= 1) {
+      if (this.messages[index]?.type === type) {
+        this.messages.splice(index, 1);
+      }
+    }
+  }
 }
 
 async function connect(
@@ -247,6 +260,28 @@ async function connect(
     throw new Error("Expected an upgraded WebSocket.");
   }
   return new MessageCollector(response.webSocket);
+}
+
+async function nextAuthenticatedSnapshot(
+  collector: MessageCollector,
+  predicate: (
+    snapshot: Extract<FullSnapshot, { category: "ADMIN" | "GUEST" }>,
+  ) => boolean,
+): Promise<Extract<FullSnapshot, { category: "ADMIN" | "GUEST" }>> {
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    const event = await collector.next("FULL_SNAPSHOT");
+    if (event.type !== "FULL_SNAPSHOT") {
+      continue;
+    }
+    const snapshot = event.payload.snapshot;
+    if (
+      (snapshot.category === "ADMIN" || snapshot.category === "GUEST") &&
+      predicate(snapshot)
+    ) {
+      return snapshot;
+    }
+  }
+  throw new Error("Timed out waiting for a matching authenticated snapshot.");
 }
 
 async function prepareApprovedGuest(testEnv: TestEnvironment): Promise<
@@ -895,6 +930,7 @@ describe("authoritative realtime mutation broadcasting", () => {
         ).status,
       ).toBe(200);
     }
+    guestSocket.discard("FULL_SNAPSHOT");
     expect(
       (
         await post(
@@ -910,12 +946,31 @@ describe("authoritative realtime mutation broadcasting", () => {
       throw new Error("Expected a running match.");
     }
     const matchId = started.payload.match.matchId;
+    await nextAuthenticatedSnapshot(
+      guestSocket,
+      (snapshot) =>
+        snapshot.lobby.phase === "RUNNING" &&
+        snapshot.lobby.adminHoldExpiresAt === null,
+    );
     prepared.adminSocket.socket.close(
       WEB_SOCKET_CLOSE_CODES.NORMAL_CLIENT_SHUTDOWN,
       "Client shutdown",
     );
     const hold = await guestSocket.next("ADMIN_HOLD_STARTED");
     expect(hold.matchId).toBe(matchId);
+    if (hold.type !== "ADMIN_HOLD_STARTED") {
+      throw new Error("Expected hold event.");
+    }
+    const heldSnapshot = await nextAuthenticatedSnapshot(
+      guestSocket,
+      (snapshot) =>
+        snapshot.category === "GUEST" &&
+        snapshot.lobby.adminHoldExpiresAt === hold.payload.expiresAt,
+    );
+    if (heldSnapshot.category !== "GUEST") {
+      throw new Error("Expected held guest snapshot.");
+    }
+    expect(heldSnapshot.lobby.adminHoldExpiresAt).toBe(hold.payload.expiresAt);
     const duringHold = await env.GAME_ROOM.getByName(
       testEnv.roomName,
     ).getAuthoritativeState();
@@ -947,6 +1002,282 @@ describe("authoritative realtime mutation broadcasting", () => {
         match: { matchId },
       });
     }
+  });
+
+  it("returns connected approved clients to the lobby through the authoritative administrator-timeout alarm", async () => {
+    const testEnv = createEnvironment();
+    const prepared = await prepareApprovedGuest(testEnv);
+    const guestSocket = await connect(testEnv, prepared.guestCookie);
+    await guestSocket.next("FULL_SNAPSHOT");
+    for (const [cookie, actionId] of [
+      [prepared.admin.cookie, "timeout-ready-admin"],
+      [prepared.guestCookie, "timeout-ready-guest"],
+    ] as const) {
+      expect(
+        (
+          await post(
+            testEnv,
+            "/api/participants/me/ready",
+            { clientActionId: actionId, ready: true },
+            cookie,
+          )
+        ).status,
+      ).toBe(200);
+    }
+    guestSocket.discard("FULL_SNAPSHOT");
+    expect(
+      (
+        await post(
+          testEnv,
+          "/api/admin/start-game",
+          { clientActionId: "timeout-start" },
+          prepared.admin.cookie,
+        )
+      ).status,
+    ).toBe(200);
+    const started = await guestSocket.next("GAME_STARTED");
+    if (started.type !== "GAME_STARTED") {
+      throw new Error("Expected running match.");
+    }
+    await nextAuthenticatedSnapshot(
+      guestSocket,
+      (snapshot) =>
+        snapshot.lobby.phase === "RUNNING" &&
+        snapshot.lobby.adminHoldExpiresAt === null,
+    );
+    prepared.adminSocket.socket.close(
+      WEB_SOCKET_CLOSE_CODES.NORMAL_CLIENT_SHUTDOWN,
+      "Client shutdown",
+    );
+    await guestSocket.next("ADMIN_HOLD_STARTED");
+    await nextAuthenticatedSnapshot(
+      guestSocket,
+      (snapshot) => snapshot.lobby.adminHoldExpiresAt !== null,
+    );
+
+    const stub = env.GAME_ROOM.getByName(testEnv.roomName);
+    await runInDurableObject(stub, async (instance, state) => {
+      const dueAt = Date.now() - 1;
+      const roomRow = state.storage.sql
+        .exec<{ state_json: string }>(
+          "SELECT state_json FROM room_state WHERE singleton = 1",
+        )
+        .one();
+      const room = JSON.parse(roomRow.state_json) as {
+        adminHoldExpiresAt: number | null;
+      };
+      room.adminHoldExpiresAt = dueAt;
+      state.storage.sql.exec(
+        "UPDATE room_state SET state_json = ? WHERE singleton = 1",
+        JSON.stringify(room),
+      );
+      const deadlineRow = state.storage.sql
+        .exec<{ deadline_id: string; payload_json: string }>(
+          "SELECT deadline_id, payload_json FROM room_deadlines WHERE kind = 'ADMIN_DISCONNECT_TIMEOUT'",
+        )
+        .one();
+      const payload = JSON.parse(deadlineRow.payload_json) as { dueAt: number };
+      payload.dueAt = dueAt;
+      state.storage.sql.exec(
+        "UPDATE room_deadlines SET due_at = ?, payload_json = ? WHERE deadline_id = ?",
+        dueAt,
+        JSON.stringify(payload),
+        deadlineRow.deadline_id,
+      );
+      await instance.alarm();
+    });
+
+    const reset = await guestSocket.next("ROOM_RESET");
+    expect(reset).toMatchObject({
+      matchId: null,
+      payload: { previousMatchId: started.payload.match.matchId },
+    });
+    const snapshot = await nextAuthenticatedSnapshot(
+      guestSocket,
+      (candidate) => candidate.lobby.phase === "LOBBY",
+    );
+    if (snapshot.category !== "GUEST") {
+      throw new Error("Expected lobby guest snapshot.");
+    }
+    expect(snapshot).toMatchObject({
+      lobby: {
+        phase: "LOBBY",
+        adminHoldExpiresAt: null,
+      },
+      match: null,
+    });
+    expect(
+      snapshot.lobby.roster.every((participant) => !participant.ready),
+    ).toBe(true);
+    expect(guestSocket.has("MATCH_FINISHED")).toBe(false);
+
+    const revision = snapshot.lobby.roomRevision;
+    await runInDurableObject(stub, async (instance) => {
+      await instance.alarm();
+    });
+    const afterRepeatedAlarm = await stub.getAuthoritativeState();
+    expect(afterRepeatedAlarm).toMatchObject({
+      status: "AVAILABLE",
+      aggregate: { room: { roomRevision: revision, phase: "LOBBY" } },
+    });
+  });
+
+  it("authorizes Return to Lobby only for the administrator and broadcasts one authoritative reset", async () => {
+    const testEnv = createEnvironment();
+    const prepared = await prepareApprovedGuest(testEnv);
+    const guestSocket = await connect(testEnv, prepared.guestCookie);
+    await guestSocket.next("FULL_SNAPSHOT");
+    for (const [cookie, actionId] of [
+      [prepared.admin.cookie, "return-ready-admin"],
+      [prepared.guestCookie, "return-ready-guest"],
+    ] as const) {
+      expect(
+        (
+          await post(
+            testEnv,
+            "/api/participants/me/ready",
+            { clientActionId: actionId, ready: true },
+            cookie,
+          )
+        ).status,
+      ).toBe(200);
+    }
+    prepared.adminSocket.discard("FULL_SNAPSHOT");
+    guestSocket.discard("FULL_SNAPSHOT");
+    expect(
+      (
+        await post(
+          testEnv,
+          "/api/admin/start-game",
+          { clientActionId: "return-start" },
+          prepared.admin.cookie,
+        )
+      ).status,
+    ).toBe(200);
+    const started = await prepared.adminSocket.next("GAME_STARTED");
+    await nextAuthenticatedSnapshot(
+      prepared.adminSocket,
+      (snapshot) => snapshot.lobby.phase === "RUNNING",
+    );
+    await guestSocket.next("GAME_STARTED");
+    await nextAuthenticatedSnapshot(
+      guestSocket,
+      (snapshot) => snapshot.lobby.phase === "RUNNING",
+    );
+    if (started.type !== "GAME_STARTED") {
+      throw new Error("Expected running match.");
+    }
+    const match = started.payload.match;
+    const winnerPlayerId = match.players[0]?.participantId;
+    if (winnerPlayerId === undefined) {
+      throw new Error("Expected match player.");
+    }
+    const stub = env.GAME_ROOM.getByName(testEnv.roomName);
+    await runInDurableObject(stub, (_instance, state) => {
+      const row = state.storage.sql
+        .exec<{ state_json: string }>(
+          "SELECT state_json FROM room_state WHERE singleton = 1",
+        )
+        .one();
+      const room = JSON.parse(row.state_json) as {
+        phase: string;
+        adminHoldExpiresAt: number | null;
+        match: null | {
+          pendingResolution: unknown;
+          outcome: unknown;
+        };
+      };
+      if (room.match === null) {
+        throw new Error("Expected persisted match.");
+      }
+      room.phase = "FINISHED";
+      room.adminHoldExpiresAt = null;
+      room.match.pendingResolution = null;
+      room.match.outcome = { type: "VICTORY", winnerPlayerId };
+      state.storage.sql.exec(
+        "UPDATE room_state SET state_json = ? WHERE singleton = 1",
+        JSON.stringify(room),
+      );
+    });
+
+    guestSocket.send({
+      protocolVersion: PROTOCOL_VERSION,
+      type: "ADMIN_RETURN_TO_LOBBY",
+      payload: {
+        clientActionId: "guest-return",
+        matchId: match.matchId,
+        turnNumber: match.turnNumber,
+      },
+    });
+    expect(await guestSocket.next("ACTION_REJECTED")).toMatchObject({
+      payload: {
+        clientActionId: "guest-return",
+        actionType: "ADMIN_RETURN_TO_LOBBY",
+      },
+    });
+
+    prepared.adminSocket.send({
+      protocolVersion: PROTOCOL_VERSION,
+      type: "ADMIN_RETURN_TO_LOBBY",
+      payload: {
+        clientActionId: "stale-return",
+        matchId: "stale-match",
+        turnNumber: match.turnNumber,
+      },
+    });
+    expect(await prepared.adminSocket.next("ACTION_REJECTED")).toMatchObject({
+      payload: {
+        clientActionId: "stale-return",
+        actionType: "ADMIN_RETURN_TO_LOBBY",
+        code: "STALE_MATCH_ID",
+      },
+    });
+
+    const action: ClientAction = {
+      protocolVersion: PROTOCOL_VERSION,
+      type: "ADMIN_RETURN_TO_LOBBY",
+      payload: {
+        clientActionId: "accepted-return",
+        matchId: match.matchId,
+        turnNumber: match.turnNumber,
+      },
+    };
+    prepared.adminSocket.send(action);
+    expect(await prepared.adminSocket.next("ACTION_ACCEPTED")).toMatchObject({
+      payload: {
+        clientActionId: "accepted-return",
+        actionType: "ADMIN_RETURN_TO_LOBBY",
+        replayed: false,
+      },
+    });
+    expect(await guestSocket.next("ROOM_RESET")).toMatchObject({
+      payload: { previousMatchId: match.matchId },
+    });
+    const guestLobby = await nextAuthenticatedSnapshot(
+      guestSocket,
+      (snapshot) => snapshot.lobby.phase === "LOBBY",
+    );
+    if (guestLobby.category !== "GUEST") {
+      throw new Error("Expected reset guest snapshot.");
+    }
+    expect(guestLobby).toMatchObject({
+      lobby: { phase: "LOBBY", adminHoldExpiresAt: null },
+      match: null,
+    });
+    expect(
+      guestLobby.lobby.roster.every((participant) => !participant.ready),
+    ).toBe(true);
+    expect(JSON.stringify(guestLobby)).not.toMatch(
+      /technicalDiagnostic|diagnosticId|outcomeCode|preMoveBoardHash|sessionId/iu,
+    );
+
+    prepared.adminSocket.send(action);
+    expect(await prepared.adminSocket.next("ACTION_ACCEPTED")).toMatchObject({
+      payload: {
+        clientActionId: "accepted-return",
+        replayed: true,
+      },
+    });
   });
 
   it("broadcasts HTTP username changes as lobby updates and refreshed snapshots", async () => {

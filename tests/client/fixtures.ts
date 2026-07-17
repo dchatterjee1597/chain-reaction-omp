@@ -35,6 +35,7 @@ export function createLobby(
   overrides: Partial<LobbySnapshot> = {},
 ): LobbySnapshot {
   return {
+    adminHoldExpiresAt: null,
     phase: "LOBBY",
     roomRevision: 9,
     currentParticipantId: ADMIN.id,

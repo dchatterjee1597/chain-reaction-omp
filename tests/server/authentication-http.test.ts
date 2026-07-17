@@ -1363,13 +1363,68 @@ describe("Milestone 3 Worker authentication and admission", () => {
     const session = await fetchWorker(testEnv, "/api/session", {
       headers: { Cookie: admin.cookie },
     });
-    expect(session.status).toBe(503);
+    expect(session.status).toBe(200);
+    expect(await session.json()).toEqual({
+      category: "TECHNICAL_UNAVAILABLE",
+    });
     const mutation = await stub.executeCommand({
       type: "PROCESS_DUE_DEADLINES",
       clientActionId: "blocked-after-auth-corruption",
       actor: { type: "SYSTEM" },
     });
     expect(mutation.status).toBe("TECHNICAL_UNAVAILABLE");
+  });
+
+  it("discloses quarantine code and diagnostic ID only through a valid active administrator security session", async () => {
+    const testEnv = createEnvironment();
+    const admin = await loginAdmin(testEnv);
+    const invitationCookie = await exchangeInvite(testEnv);
+    const stub = env.GAME_ROOM.getByName(testEnv.roomName);
+    await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE room_state SET state_json = '{\"broken\":true}' WHERE singleton = 1",
+      );
+    });
+    await evictDurableObject(stub);
+
+    const authorized = await fetchWorker(testEnv, "/api/session", {
+      headers: { Cookie: admin.cookie },
+    });
+    expect(authorized.status).toBe(200);
+    const authorizedBody = await authorized.json<Record<string, unknown>>();
+    const diagnosticId = authorizedBody.diagnosticId;
+    expect(typeof diagnosticId).toBe("string");
+    expect(authorizedBody).toEqual({
+      category: "TECHNICAL_UNAVAILABLE",
+      code: "PERSISTED_STATE_INVALID",
+      diagnosticId,
+    });
+    expect(Object.keys(authorizedBody).sort()).toEqual([
+      "category",
+      "code",
+      "diagnosticId",
+    ]);
+
+    for (const cookie of [
+      "",
+      invitationCookie,
+      "__Host-chain-admin=malformed-or-stale-cookie",
+    ]) {
+      const response = await fetchWorker(
+        testEnv,
+        "/api/session",
+        cookie.length === 0 ? {} : { headers: { Cookie: cookie } },
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        category: "TECHNICAL_UNAVAILABLE",
+      });
+    }
+
+    const serialized = JSON.stringify(authorizedBody);
+    expect(serialized).not.toMatch(
+      /preMoveBoardHash|lastProcessedBoardHash|explosionCount|waveCount|sessionId|credential|verifier|secret/iu,
+    );
   });
 
   it("bounds session records and cleans expired session/rate-limit records by alarm", async () => {

@@ -68,7 +68,7 @@ function healthResponse(request: Request): Response {
   return jsonResponse({
     status: "ok",
     service: "chain-reaction-omp",
-    milestone: 5,
+    milestone: 8,
   });
 }
 
@@ -411,11 +411,7 @@ async function cleanJoin(request: Request, env: Env): Promise<Response> {
   }
   const verifiers = await requestVerifiers(request, env);
   const summary = await roomStub(env).getSessionSummary(verifiers);
-  if (
-    "status" in summary ||
-    summary.category === "UNAUTHENTICATED" ||
-    summary.category === "ADMIN"
-  ) {
+  if (summary.category === "UNAUTHENTICATED" || summary.category === "ADMIN") {
     return apiError(404, "Invitation unavailable");
   }
   return secureAssetResponse(await env.ASSETS.fetch(request));
@@ -428,9 +424,7 @@ async function sessionApi(request: Request, env: Env): Promise<Response> {
   const summary = await roomStub(env).getSessionSummary(
     await requestVerifiers(request, env),
   );
-  return "status" in summary
-    ? apiError(503, "Service temporarily unavailable")
-    : jsonResponse(summary);
+  return jsonResponse(summary);
 }
 
 async function submitAdmission(request: Request, env: Env): Promise<Response> {

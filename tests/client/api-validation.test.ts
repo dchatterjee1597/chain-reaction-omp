@@ -15,6 +15,37 @@ describe("client API response validation", () => {
     expect(JSON.stringify(session)).not.toContain("pendingAdmissions");
   });
 
+  it("accepts only exact generic and administrator technical-unavailable summaries", () => {
+    expect(parseSessionSummary({ category: "TECHNICAL_UNAVAILABLE" })).toEqual({
+      category: "TECHNICAL_UNAVAILABLE",
+    });
+    expect(
+      parseSessionSummary({
+        category: "TECHNICAL_UNAVAILABLE",
+        code: "PERSISTED_STATE_INVALID",
+        diagnosticId: "diagnostic-1",
+      }),
+    ).toEqual({
+      category: "TECHNICAL_UNAVAILABLE",
+      code: "PERSISTED_STATE_INVALID",
+      diagnosticId: "diagnostic-1",
+    });
+    expect(
+      parseSessionSummary({
+        category: "TECHNICAL_UNAVAILABLE",
+        diagnosticId: "diagnostic-1",
+      }),
+    ).toBeNull();
+    expect(
+      parseSessionSummary({
+        category: "TECHNICAL_UNAVAILABLE",
+        code: "PERSISTED_STATE_INVALID",
+        diagnosticId: "diagnostic-1",
+        persistedState: {},
+      }),
+    ).toBeNull();
+  });
+
   it.each([
     { category: "GUEST", participant: { id: "forged" } },
     { category: "INVITATION_ACCESS", hostAvailable: "yes" },

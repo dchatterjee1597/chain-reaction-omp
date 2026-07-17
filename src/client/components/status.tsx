@@ -89,6 +89,9 @@ export function RealtimeStatus({
       </StatusBanner>
     );
   }
+  if (state === "TECHNICAL_UNAVAILABLE") {
+    return null;
+  }
   return (
     <StatusBanner tone="danger" live>
       <strong>Protocol update required</strong>

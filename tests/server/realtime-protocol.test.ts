@@ -14,7 +14,35 @@ import {
 } from "../../src/server/realtime/attachment";
 import { buildFullSnapshot } from "../../src/server/realtime/snapshots";
 import type { RoomAggregate } from "../../src/server/room/types";
-import { createReadyLobby } from "./room-fixtures";
+import { createReadyLobby, startReadyLobby } from "./room-fixtures";
+
+function finishedAggregate(
+  outcome:
+    | Readonly<{ type: "VICTORY"; winnerPlayerId: string }>
+    | Readonly<{
+        type: "TECHNICAL_DRAW";
+        code: "CASCADE_CYCLE_DETECTED";
+        diagnosticId: string;
+      }>
+    | Readonly<{
+        type: "TECHNICAL_ERROR";
+        code: string;
+        diagnosticId: string;
+      }>,
+): RoomAggregate {
+  const running = startReadyLobby(createReadyLobby());
+  if (running.room.match === null) {
+    throw new Error("Expected match fixture.");
+  }
+  return {
+    ...running,
+    room: {
+      ...running.room,
+      phase: "FINISHED",
+      match: { ...running.room.match, outcome, pendingResolution: null },
+    },
+  };
+}
 
 const attachment: ConnectionAttachment = {
   attachmentVersion: CONNECTION_ATTACHMENT_VERSION,
@@ -319,7 +347,232 @@ describe("role-aware full snapshots", () => {
     ];
     const serialized = JSON.stringify(snapshots);
     expect(serialized).not.toMatch(
-      /credential|verifier|privacyKey|rate.?limit|diagnostic|sessionId|secret|security/iu,
+      /credential|verifier|privacyKey|rate.?limit|preMoveBoardHash|lastProcessedBoardHash|explosionCount|waveCount|sessionId|secret|security/iu,
     );
+  });
+
+  it("builds role-consistent victory snapshots without diagnostic data", () => {
+    const aggregate = finishedAggregate({
+      type: "VICTORY",
+      winnerPlayerId: "player-1",
+    });
+    const admin = buildFullSnapshot(aggregate, {
+      sessionId: "session-admin",
+      category: "ADMIN",
+      participantId: "admin",
+      pendingAdmissionId: null,
+    });
+    const guest = buildFullSnapshot(aggregate, {
+      sessionId: "session-guest",
+      category: "GUEST",
+      participantId: "player-1",
+      pendingAdmissionId: null,
+    });
+    expect(admin).toMatchObject({
+      category: "ADMIN",
+      match: { outcome: { type: "VICTORY", winnerPlayerId: "player-1" } },
+      technicalDiagnostic: null,
+    });
+    expect(guest).toMatchObject({
+      category: "GUEST",
+      match: { outcome: { type: "VICTORY", winnerPlayerId: "player-1" } },
+    });
+    expect(guest).not.toHaveProperty("technicalDiagnostic");
+  });
+
+  it.each([
+    [
+      "draw",
+      {
+        type: "TECHNICAL_DRAW" as const,
+        code: "CASCADE_CYCLE_DETECTED" as const,
+        diagnosticId: "diagnostic-draw-1",
+      },
+    ],
+    [
+      "error",
+      {
+        type: "TECHNICAL_ERROR" as const,
+        code: "CASCADE_SAFETY_LIMIT_EXCEEDED",
+        diagnosticId: "diagnostic-error-1",
+      },
+    ],
+  ])(
+    "discloses safe technical %s details only in the administrator snapshot",
+    (_label, outcome) => {
+      const aggregate = finishedAggregate(outcome);
+      const admin = buildFullSnapshot(aggregate, {
+        sessionId: "session-admin",
+        category: "ADMIN",
+        participantId: "admin",
+        pendingAdmissionId: null,
+      });
+      const guest = buildFullSnapshot(aggregate, {
+        sessionId: "session-guest",
+        category: "GUEST",
+        participantId: "player-1",
+        pendingAdmissionId: null,
+      });
+      expect(admin).toMatchObject({
+        category: "ADMIN",
+        match: { outcome: { type: outcome.type } },
+        technicalDiagnostic: {
+          code: outcome.code,
+          diagnosticId: outcome.diagnosticId,
+        },
+      });
+      expect(guest).toMatchObject({
+        category: "GUEST",
+        match: { outcome: { type: outcome.type } },
+      });
+      expect(guest).not.toHaveProperty("technicalDiagnostic");
+      const serialized = JSON.stringify(guest);
+      expect(serialized).not.toContain(outcome.code);
+      expect(serialized).not.toContain(outcome.diagnosticId);
+      expect(serialized).not.toMatch(
+        /diagnosticId|outcomeCode|preMoveBoardHash|lastProcessedBoardHash|explosionCount|waveCount|credential|secret|sessionId/iu,
+      );
+    },
+  );
+
+  it("restores the exact persisted administrator hold deadline to authenticated snapshots only", () => {
+    const running = startReadyLobby(createReadyLobby());
+    const held: RoomAggregate = {
+      ...running,
+      room: {
+        ...running.room,
+        adminConnected: false,
+        adminHoldExpiresAt: 9_999_999,
+        participants: running.room.participants.map((participant) =>
+          participant.isAdmin
+            ? { ...participant, connected: false }
+            : participant,
+        ),
+      },
+    };
+    for (const [category, participantId] of [
+      ["ADMIN", "admin"],
+      ["GUEST", "player-1"],
+    ] as const) {
+      expect(
+        buildFullSnapshot(held, {
+          sessionId: `session-${category}`,
+          category,
+          participantId,
+          pendingAdmissionId: null,
+        }),
+      ).toHaveProperty("lobby.adminHoldExpiresAt", 9_999_999);
+    }
+    expect(
+      buildFullSnapshot(held, {
+        sessionId: "session-invitation",
+        category: "INVITATION_ACCESS",
+        participantId: null,
+        pendingAdmissionId: null,
+      }),
+    ).not.toHaveProperty("adminHoldExpiresAt");
+  });
+});
+
+describe("result snapshot runtime validation", () => {
+  it("accepts exact role-aware technical snapshots and rejects diagnostic leaks or malformed combinations", () => {
+    const aggregate = finishedAggregate({
+      type: "TECHNICAL_DRAW",
+      code: "CASCADE_CYCLE_DETECTED",
+      diagnosticId: "diagnostic-draw-1",
+    });
+    const admin = buildFullSnapshot(aggregate, {
+      sessionId: "session-admin",
+      category: "ADMIN",
+      participantId: "admin",
+      pendingAdmissionId: null,
+    });
+    const guest = buildFullSnapshot(aggregate, {
+      sessionId: "session-guest",
+      category: "GUEST",
+      participantId: "player-1",
+      pendingAdmissionId: null,
+    });
+    const event = (snapshot: NonNullable<typeof admin>) => ({
+      protocolVersion: PROTOCOL_VERSION,
+      type: "FULL_SNAPSHOT" as const,
+      roomRevision: aggregate.room.roomRevision,
+      matchId: aggregate.room.match?.matchId ?? null,
+      payload: { snapshot },
+    });
+    if (admin?.category !== "ADMIN" || guest?.category !== "GUEST") {
+      throw new Error("Expected snapshots.");
+    }
+    expect(parseServerEvent(event(admin))).toEqual(event(admin));
+    expect(parseServerEvent(event(guest))).toEqual(event(guest));
+    expect(
+      parseServerEvent(
+        event({
+          ...guest,
+          technicalDiagnostic: {
+            code: "CASCADE_CYCLE_DETECTED",
+            diagnosticId: "leaked-id",
+          },
+        } as never),
+      ),
+    ).toBeNull();
+    expect(
+      parseServerEvent(
+        event({ ...admin, technicalDiagnostic: { code: "X" } } as never),
+      ),
+    ).toBeNull();
+    expect(
+      parseServerEvent(
+        event({
+          ...admin,
+          match:
+            admin.match === null
+              ? null
+              : { ...admin.match, outcome: { type: "VICTORY" } },
+        } as never),
+      ),
+    ).toBeNull();
+    expect(
+      parseServerEvent(
+        event({
+          ...admin,
+          lobby: { ...admin.lobby, phase: "RUNNING" },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("keeps MATCH_FINISHED concise and guest-safe", () => {
+    const event = {
+      protocolVersion: PROTOCOL_VERSION,
+      type: "MATCH_FINISHED" as const,
+      roomRevision: 8,
+      matchId: "match-1",
+      payload: { outcome: { type: "TECHNICAL_ERROR" as const } },
+    };
+    expect(parseServerEvent(event)).toEqual(event);
+    expect(
+      parseServerEvent({
+        ...event,
+        payload: {
+          outcome: {
+            type: "TECHNICAL_ERROR",
+            code: "PRIVATE_CODE",
+          },
+        },
+      }),
+    ).toBeNull();
+    expect(
+      parseServerEvent({
+        ...event,
+        payload: {
+          outcome: {
+            type: "VICTORY",
+            winnerPlayerId: "player-1",
+            diagnosticId: "forbidden",
+          },
+        },
+      }),
+    ).toBeNull();
   });
 });

@@ -686,6 +686,71 @@ input::placeholder {
   line-height: 1.5;
 }
 
+.admin-hold-status {
+  padding: 0.8rem;
+  margin-top: 0.85rem;
+  border: 1px solid #59658b;
+  border-radius: 0.6rem;
+  color: var(--muted);
+  background: #151d33;
+}
+
+.admin-hold-status p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.admin-hold-status strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.result-dialog {
+  border-color: #42547f;
+}
+
+.result-dialog--victory {
+  border-color: #34856b;
+}
+
+.result-dialog--error {
+  border-color: #70404b;
+}
+
+.result-dialog__waiting {
+  padding: 0.85rem;
+  margin-top: 1.2rem;
+  border-radius: 0.6rem;
+  color: var(--muted);
+  background: var(--raised);
+}
+
+.technical-details {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.85rem;
+  margin: 1.2rem 0;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: #0c1222;
+}
+
+.technical-details div {
+  display: grid;
+  grid-template-columns: minmax(8rem, 0.45fr) minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.technical-details dt {
+  color: var(--muted);
+}
+
+.technical-details dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .match-roster h2 {
   margin-bottom: 0.85rem;
   font-size: 1rem;
@@ -1277,10 +1342,28 @@ input::placeholder {
 }
 
 .preview-game-fixture {
+  position: relative;
+  overflow: hidden;
   padding: 1.25rem;
   border: 1px solid var(--border);
   border-radius: 0.85rem;
   background: #0e1425;
+}
+
+.preview-game-fixture .modal-backdrop {
+  position: absolute;
+  border-radius: inherit;
+}
+
+.preview-unavailable-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin: 1.5rem 0;
+}
+
+.preview-unavailable-list .page-shell {
+  min-height: auto;
 }
 
 .preview-game-fixture > h2 {

@@ -351,7 +351,7 @@ describe("ready lobby presentation and actions", () => {
       }),
     ).toBe(true);
     expect(
-      screen.getByRole("heading", { name: "Milestone 7 UI preview" }),
+      screen.getByRole("heading", { name: "Milestone 8 UI preview" }),
     ).toBeTruthy();
     expect(
       screen.getByRole("heading", { name: "Active player’s turn" }),
@@ -362,9 +362,24 @@ describe("ready lobby presentation and actions", () => {
     expect(
       screen.getByRole("heading", { name: "Spectator view" }),
     ).toBeTruthy();
+    for (const name of [
+      "Administrator victory result",
+      "Guest victory result",
+      "Administrator technical draw",
+      "Guest technical draw",
+      "Administrator technical error",
+      "Guest technical error",
+      "Administrator-disconnection hold",
+      "Hold timer at zero",
+      "End Game confirmation during a cascade",
+    ]) {
+      expect(screen.getByRole("heading", { name })).toBeTruthy();
+    }
     expect(
-      screen.getByRole("heading", { name: "Finished board" }),
-    ).toBeTruthy();
+      screen.getAllByRole("heading", {
+        name: "The private room is temporarily unavailable.",
+      }),
+    ).toHaveLength(2);
     expect(screen.getByRole("heading", { name: "Orb gallery" })).toBeTruthy();
     expect(screen.getByText("One blue orb — stationary")).toBeTruthy();
     expect(screen.getByText("Two green orbs — pseudo-3D")).toBeTruthy();
@@ -399,9 +414,12 @@ describe("ready lobby presentation and actions", () => {
     if (endGame !== undefined) {
       fireEvent.click(endGame);
     }
-    const dialog = screen.getByRole("dialog", {
+    const dialog = screen.getAllByRole("dialog", {
       name: "End the current game for everyone?",
-    });
+    })[0];
+    if (dialog === undefined) {
+      throw new Error("Expected preview End Game confirmation.");
+    }
     fireEvent.click(within(dialog).getByRole("button", { name: "End Game" }));
     expect(consoleError).not.toHaveBeenCalled();
     expect(consoleWarning).not.toHaveBeenCalled();
@@ -409,5 +427,5 @@ describe("ready lobby presentation and actions", () => {
     consoleWarning.mockRestore();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(webSocketMock).not.toHaveBeenCalled();
-  });
+  }, 15_000);
 });

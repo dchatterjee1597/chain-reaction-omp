@@ -10,6 +10,7 @@ export type VisibilitySource = Readonly<{
 
 export type SessionPoller = Readonly<{
   refresh: () => void;
+  pause: () => void;
   stop: () => void;
 }>;
 
@@ -28,6 +29,7 @@ export function createSessionPoller(
   const visibility = options.visibility ?? document;
   const intervalMs = options.intervalMs ?? SESSION_POLL_INTERVAL_MS;
   let stopped = false;
+  let paused = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let controller: AbortController | null = null;
   let refreshRequested = false;
@@ -41,14 +43,14 @@ export function createSessionPoller(
 
   const schedule = (): void => {
     clearTimer();
-    if (!stopped && !visibility.hidden) {
+    if (!stopped && !paused && !visibility.hidden) {
       timer = setTimeout(run, intervalMs);
     }
   };
 
   const run = (): void => {
     clearTimer();
-    if (stopped || visibility.hidden) {
+    if (stopped || paused || visibility.hidden) {
       return;
     }
     if (controller !== null) {
@@ -73,7 +75,7 @@ export function createSessionPoller(
         if (controller === requestController) {
           controller = null;
         }
-        if (stopped || visibility.hidden) {
+        if (stopped || paused || visibility.hidden) {
           return;
         }
         if (refreshRequested) {
@@ -104,12 +106,23 @@ export function createSessionPoller(
       if (stopped) {
         return;
       }
+      paused = false;
       clearTimer();
       if (controller !== null) {
         refreshRequested = true;
       } else {
         run();
       }
+    },
+    pause(): void {
+      if (stopped) {
+        return;
+      }
+      paused = true;
+      clearTimer();
+      controller?.abort();
+      controller = null;
+      refreshRequested = false;
     },
     stop(): void {
       if (stopped) {

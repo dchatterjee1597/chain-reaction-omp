@@ -1,4 +1,5 @@
 import type {
+  AdministratorTechnicalDiagnostic,
   FullSnapshot,
   PublicMatchOutcome,
   PublicMatchSnapshot,
@@ -72,9 +73,19 @@ function publicOutcome(match: MatchState): PublicMatchOutcome | null {
     return outcome;
   }
   if (outcome.type === "TECHNICAL_DRAW") {
-    return { type: "TECHNICAL_DRAW", code: outcome.code };
+    return { type: "TECHNICAL_DRAW" };
   }
-  return { type: "TECHNICAL_ERROR", code: outcome.code };
+  return { type: "TECHNICAL_ERROR" };
+}
+
+function administratorTechnicalDiagnostic(
+  match: MatchState | null,
+): AdministratorTechnicalDiagnostic | null {
+  const outcome = match?.outcome;
+  return outcome?.type === "TECHNICAL_DRAW" ||
+    outcome?.type === "TECHNICAL_ERROR"
+    ? { code: outcome.code, diagnosticId: outcome.diagnosticId }
+    : null;
 }
 
 export function toPublicMatch(
@@ -144,6 +155,7 @@ export function buildFullSnapshot(
     ? {
         category: "ADMIN",
         ...common,
+        technicalDiagnostic: administratorTechnicalDiagnostic(room.match),
         pendingAdmissions: room.pendingAdmissions.map(
           ({ id, proposedUsername, requestedAt, expiresAt }) => ({
             id,

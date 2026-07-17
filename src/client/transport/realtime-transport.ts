@@ -15,6 +15,7 @@ export type RealtimeConnectionState =
   | "RETRY_REQUIRED"
   | "DUPLICATE_TAB"
   | "SESSION_INVALIDATED"
+  | "TECHNICAL_UNAVAILABLE"
   | "PROTOCOL_MISMATCH";
 
 export type RealtimeSynchronizationState =
@@ -312,10 +313,19 @@ export function createRealtimeTransport(
     startHeartbeat();
   };
 
-  const onClose = (): void => {
+  const onClose = (event: CloseEvent): void => {
     clearHeartbeat();
     socket = null;
     snapshotRequestPending = false;
+    if (event.code === WEB_SOCKET_CLOSE_CODES.TECHNICAL_UNAVAILABLE) {
+      terminal = true;
+      clearReconnect();
+      publish({
+        connectionState: "TECHNICAL_UNAVAILABLE",
+        synchronizationState: "AWAITING_SNAPSHOT",
+      });
+      return;
+    }
     if (!stopped && !terminal) {
       scheduleReconnect();
     }

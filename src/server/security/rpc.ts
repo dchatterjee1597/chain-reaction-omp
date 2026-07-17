@@ -27,12 +27,19 @@ export type LobbySnapshot = Readonly<{
   roomRevision: number;
   currentParticipantId: string;
   adminConnected: boolean;
+  adminHoldExpiresAt: number | null;
   roster: readonly PublicParticipant[];
   prerequisites: LobbyPrerequisites;
 }>;
 
 export type SessionSummary =
   | Readonly<{ category: "UNAUTHENTICATED" }>
+  | Readonly<{ category: "TECHNICAL_UNAVAILABLE" }>
+  | Readonly<{
+      category: "TECHNICAL_UNAVAILABLE";
+      code: string;
+      diagnosticId: string;
+    }>
   | Readonly<{
       category: "INVITATION_ACCESS";
       expiresAt: number;
@@ -153,6 +160,7 @@ export function toLobbySnapshot(
     roomRevision: room.roomRevision,
     currentParticipantId,
     adminConnected: room.adminConnected,
+    adminHoldExpiresAt: room.adminHoldExpiresAt,
     roster: room.participants.map(toPublicParticipant),
     prerequisites: {
       adminConnectedAndReady,

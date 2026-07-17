@@ -121,6 +121,16 @@ export function useSession(): SessionState {
         setSession(nextSession);
         setLoading(false);
         setRefreshError(false);
+        if (nextSession.category === "TECHNICAL_UNAVAILABLE") {
+          transportRef.current?.stop();
+          transportRef.current = null;
+          setRealtimeSnapshot(null);
+          setMovePresentation(null);
+          setConnectionState(null);
+          setSynchronizationState(null);
+          poller.pause();
+          return;
+        }
         if (supportsRealtime(nextSession) && transportRef.current === null) {
           transportRef.current = createRealtimeTransport({
             onState(state: RealtimeTransportSnapshot) {
@@ -134,6 +144,16 @@ export function useSession(): SessionState {
                 setSession(invalidated);
                 setRealtimeSnapshot(null);
                 setMovePresentation(null);
+              }
+              if (state.connectionState === "TECHNICAL_UNAVAILABLE") {
+                const unavailable: SessionSummary = {
+                  category: "TECHNICAL_UNAVAILABLE",
+                };
+                latestSessionRef.current = unavailable;
+                setSession(unavailable);
+                setRealtimeSnapshot(null);
+                setMovePresentation(null);
+                poller.refresh();
               }
               if (
                 state.connectionState !== "CONNECTED" ||
@@ -163,7 +183,7 @@ export function useSession(): SessionState {
                 return snapshotMatchId === current.matchId ? current : null;
               });
               setRefreshError(false);
-              poller.stop();
+              poller.pause();
             },
             onEvent(event, context: RealtimeEventContext) {
               if (event.type === "MOVE_RESOLUTION") {

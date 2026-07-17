@@ -15,7 +15,7 @@ describe("Worker routing and Durable Object binding", () => {
     await expect(response.json()).resolves.toEqual({
       status: "ok",
       service: "chain-reaction-omp",
-      milestone: 5,
+      milestone: 8,
     });
   });
 

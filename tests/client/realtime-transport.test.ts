@@ -99,6 +99,7 @@ function administratorSnapshot(
       roomRevision,
       currentParticipantId: "admin",
       adminConnected: true,
+      adminHoldExpiresAt: null,
       roster: [participant],
       prerequisites: {
         adminConnectedAndReady: match !== null,
@@ -110,6 +111,7 @@ function administratorSnapshot(
     },
     pendingAdmissions: [],
     match,
+    technicalDiagnostic: null,
   };
 }
 
@@ -377,6 +379,25 @@ describe("browser realtime transport", () => {
       payload: { previousMatchId: "match-b" },
     } satisfies ServerEvent);
     expect(harness.transport.getState().activeMatchId).toBeNull();
+    harness.transport.stop();
+  });
+
+  it("stops reconnecting after an authoritative technical-unavailable close", async () => {
+    vi.useFakeTimers();
+    const harness = createHarness();
+    const socket = harness.sockets[0];
+    socket?.open();
+    socket?.close(
+      WEB_SOCKET_CLOSE_CODES.TECHNICAL_UNAVAILABLE,
+      "Service unavailable",
+    );
+    expect(harness.transport.getState().connectionState).toBe(
+      "TECHNICAL_UNAVAILABLE",
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(harness.sockets).toHaveLength(1);
+    harness.transport.retry();
+    expect(harness.sockets).toHaveLength(1);
     harness.transport.stop();
   });
 

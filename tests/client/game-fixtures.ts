@@ -3,6 +3,7 @@ import type {
   GuestSnapshot,
   ProtocolBoard,
   PublicMatchParticipant,
+  PublicMatchOutcome,
   PublicParticipant,
 } from "../../src/shared/protocol";
 
@@ -123,9 +124,12 @@ type GameFixtureOptions = Readonly<{
   currentTurnOrderIndex?: number;
   substate?: "AWAITING_INPUT" | "RESOLVING_CASCADE";
   adminConnected?: boolean;
+  adminHoldExpiresAt?: number | null;
   roster?: readonly PublicParticipant[];
   players?: readonly PublicMatchParticipant[];
   board?: ProtocolBoard;
+  outcome?: PublicMatchOutcome | null;
+  technicalDiagnostic?: Readonly<{ code: string; diagnosticId: string }> | null;
 }>;
 
 export function createGameSnapshot(
@@ -148,6 +152,7 @@ export function createGameSnapshot(
       roomRevision: options.roomRevision ?? 21,
       currentParticipantId: localParticipantId,
       adminConnected: options.adminConnected ?? true,
+      adminHoldExpiresAt: options.adminHoldExpiresAt ?? null,
       roster,
       prerequisites: {
         adminConnectedAndReady: true,
@@ -166,15 +171,17 @@ export function createGameSnapshot(
       substate: options.substate ?? "AWAITING_INPUT",
       openingRoundComplete: true,
       outcome:
-        phase === "FINISHED"
+        options.outcome ??
+        (phase === "FINISHED"
           ? ({ type: "VICTORY", winnerPlayerId: GAME_ADMIN.id } as const)
-          : null,
+          : null),
     },
   } as const;
   return category === "ADMIN"
     ? {
         category: "ADMIN",
         ...common,
+        technicalDiagnostic: options.technicalDiagnostic ?? null,
         pendingAdmissions: [
           {
             id: "pending-not-a-spectator",

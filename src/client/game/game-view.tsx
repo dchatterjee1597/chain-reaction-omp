@@ -16,6 +16,7 @@ import type {
 } from "../transport/realtime-transport";
 import { GameBoard } from "./game-board";
 import { MatchSidebar } from "./match-sidebar";
+import { ResultDialog } from "./result-dialog";
 import type { MovePresentationInput } from "./presentation";
 import { useCascadePresentation } from "./use-cascade-presentation";
 import { useReducedMotion } from "./use-reduced-motion";
@@ -39,6 +40,11 @@ type PendingAction =
       type: "ADMIN_END_GAME";
       clientActionId: string;
       matchId: string;
+    }>
+  | Readonly<{
+      type: "ADMIN_RETURN_TO_LOBBY";
+      clientActionId: string;
+      matchId: string;
     }>;
 
 export type GameController = Readonly<{
@@ -51,6 +57,8 @@ export type GameController = Readonly<{
 type PresentationOptions = Readonly<{
   movePresentation?: MovePresentationInput | null;
   reducedMotionOverride?: boolean;
+  holdNowOverride?: number | undefined;
+  confirmEndGameInitially?: boolean;
 }>;
 
 export function GameLoadingView({ username }: Readonly<{ username: string }>) {
@@ -112,6 +120,8 @@ export function GameInterface({
   lastActionResult,
   movePresentation = null,
   reducedMotionOverride,
+  holdNowOverride,
+  confirmEndGameInitially = false,
   sendAction,
 }: Readonly<
   { snapshot: GameSnapshot } & GameController & PresentationOptions
@@ -120,7 +130,7 @@ export function GameInterface({
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(
     null,
   );
-  const [confirmEndGame, setConfirmEndGame] = useState(false);
+  const [confirmEndGame, setConfirmEndGame] = useState(confirmEndGameInitially);
   const [
     presentationCancellationGeneration,
     setPresentationCancellationGeneration,
@@ -128,6 +138,9 @@ export function GameInterface({
   const transportSafe =
     connectionState === "CONNECTED" && synchronizationState === "SYNCHRONIZED";
   const reducedMotion = useReducedMotion(reducedMotionOverride);
+  const technicalOutcome =
+    match?.outcome?.type === "TECHNICAL_DRAW" ||
+    match?.outcome?.type === "TECHNICAL_ERROR";
   const presentation = useCascadePresentation({
     authoritativeBoard: match?.board ?? [],
     matchId: match?.matchId ?? "",
@@ -135,7 +148,8 @@ export function GameInterface({
     input: movePresentation,
     healthy: transportSafe,
     reducedMotion,
-    cancellationGeneration: presentationCancellationGeneration,
+    cancellationGeneration:
+      presentationCancellationGeneration + (technicalOutcome ? 1 : 0),
   });
   const boardKey = useMemo(
     () => JSON.stringify(match?.board ?? null),
@@ -147,13 +161,15 @@ export function GameInterface({
     lastActionResult.payload.clientActionId === pendingAction.clientActionId;
   const pendingReconciled =
     pendingAction !== null &&
-    (match === null ||
-      snapshot.lobby.phase !== "RUNNING" ||
-      pendingAction.matchId !== match.matchId ||
-      (pendingAction.type === "PLACE_ORB" &&
-        (pendingAction.turnNumber !== match.turnNumber ||
+    (pendingAction.matchId !== match?.matchId ||
+      (pendingAction.type === "PLACE_ORB"
+        ? snapshot.lobby.phase !== "RUNNING" ||
+          pendingAction.turnNumber !== match.turnNumber ||
           pendingAction.substate !== match.substate ||
-          pendingAction.boardKey !== boardKey)));
+          pendingAction.boardKey !== boardKey
+        : pendingAction.type === "ADMIN_END_GAME"
+          ? snapshot.lobby.phase !== "RUNNING"
+          : snapshot.lobby.phase !== "FINISHED"));
   const activePendingAction =
     transportSafe && !pendingRejected && !pendingReconciled
       ? pendingAction
@@ -179,6 +195,7 @@ export function GameInterface({
     snapshot.lobby.phase === "RUNNING" &&
     transportSafe &&
     snapshot.lobby.adminConnected &&
+    snapshot.lobby.adminHoldExpiresAt === null &&
     snapshot.participant.connected &&
     currentPlayerConnected &&
     match.substate === "AWAITING_INPUT" &&
@@ -251,14 +268,42 @@ export function GameInterface({
         turnNumber: match.turnNumber,
       },
     };
-    setPresentationCancellationGeneration((generation) => generation + 1);
     if (sendAction(action)) {
+      setPresentationCancellationGeneration((generation) => generation + 1);
       setPendingAction({
         type: "ADMIN_END_GAME",
         clientActionId,
         matchId: match.matchId,
       });
       setConfirmEndGame(false);
+    }
+  };
+
+  const returnToLobby = (): void => {
+    if (
+      snapshot.category !== "ADMIN" ||
+      snapshot.lobby.phase !== "FINISHED" ||
+      !transportSafe ||
+      activePendingAction !== null
+    ) {
+      return;
+    }
+    const clientActionId = createClientActionId();
+    const action: ClientAction = {
+      protocolVersion: PROTOCOL_VERSION,
+      type: "ADMIN_RETURN_TO_LOBBY",
+      payload: {
+        clientActionId,
+        matchId: match.matchId,
+        turnNumber: match.turnNumber,
+      },
+    };
+    if (sendAction(action)) {
+      setPendingAction({
+        type: "ADMIN_RETURN_TO_LOBBY",
+        clientActionId,
+        matchId: match.matchId,
+      });
     }
   };
 
@@ -272,6 +317,7 @@ export function GameInterface({
         onEndGame={() => {
           setConfirmEndGame(true);
         }}
+        holdNowOverride={holdNowOverride}
       />
       <GameBoard
         board={presentation.displayedBoard}
@@ -302,6 +348,14 @@ export function GameInterface({
             setConfirmEndGame(false);
           }}
           onConfirm={endGame}
+        />
+      ) : null}
+      {snapshot.lobby.phase === "FINISHED" && !presentation.active ? (
+        <ResultDialog
+          snapshot={snapshot}
+          pending={activePendingAction?.type === "ADMIN_RETURN_TO_LOBBY"}
+          disabled={!transportSafe || activePendingAction !== null}
+          onReturnToLobby={returnToLobby}
         />
       ) : null}
     </div>

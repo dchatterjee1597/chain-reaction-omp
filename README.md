@@ -72,7 +72,19 @@ Every server-issued wave uses a 50 ms concurrent critical pulse, 125 ms linear o
 
 The development-only `/__ui-preview` route contains a multi-colour stable orb gallery with stationary one-orb, normal-motion two-/three-orb, and explicit reduced-motion static formations, plus fictional replayable two-wave/repeated-source, concurrent-source, decisive-wave, and reduced-motion cascades. It also retains active, waiting, spectator, eliminated/disconnected, administrator-hold, frozen-finished, and administrator-control fixtures. Run `npm run dev`, open the local `/__ui-preview` URL at a desktop viewport, use the local Replay controls, and stop the server when inspection is complete. Preview actions use production presentation components with a no-op controller and make no HTTP or WebSocket request.
 
-Result dialogs, technical-outcome details, Return to Lobby, and the final administrator-disconnection countdown treatment remain deferred to Milestone 8. Browser end-to-end infrastructure, deployment preparation, secrets, and production operations remain deferred to Milestone 9.
+## Milestone 8 administrator controls and exceptional outcomes
+
+An authoritative `FINISHED` full snapshot now drives a non-dismissible accessible result dialog. Victory uses the winning match player's immutable `usernameAtStart`; technical draw and technical error use fixed guest-safe explanations. The administrator additionally receives only a bounded safe outcome code and diagnostic ID in an administrator-only snapshot field. Guests and spectators never receive those details or a persisted diagnostic record.
+
+The administrator can Return to Lobby from any finished outcome. The client sends one scoped `ADMIN_RETURN_TO_LOBBY` action and retains the frozen result until the Durable Object broadcasts `ROOM_RESET` and a full lobby snapshot. End Game remains available to the administrator throughout a running match, including cascade resolution and administrator elimination, and uses the same authoritative reset path without creating a result.
+
+A running match retains its board and substate while the administrator is disconnected. Authenticated snapshots carry the persisted absolute hold expiry, and the client renders a display-only `m:ss` countdown without deriving a deadline or resetting the room. Administrator reconnection clears the hold and resumes the same authoritative match; the server's three-minute alarm returns everyone to the lobby if the hold expires. All mutable controls remain locked while held or finished.
+
+Validated persistence quarantine routes to a dedicated technical-unavailable page. A valid active administrator security session may receive the safe code and diagnostic ID; every other session category receives only the generic unavailable state. Realtime closure code 4011 is terminal for the current transport and stops reconnect loops. Retry and Reload re-bootstrap state without reconstructing or destructively resetting the room.
+
+The development-only `/__ui-preview` route includes fictional, socket-free administrator and guest victory, draw, error, hold, zero-countdown, End Game confirmation, and technical-unavailable fixtures using production components. Run `npm run dev`, open `/__ui-preview` at a desktop viewport, and stop the server afterward. Preview controls are local only and the preview makes no HTTP or WebSocket request.
+
+Browser end-to-end infrastructure, production hardening, deployment preparation, secrets, remote resources, and production operations remain deferred to Milestone 9. The application has not been deployed.
 
 ## Manual two-browser realtime test
 

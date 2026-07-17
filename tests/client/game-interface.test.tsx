@@ -494,10 +494,14 @@ describe("administrator End Game", () => {
     ).toBe(true);
   });
 
-  it("introduces no result dialog or Return to Lobby on a finished snapshot", () => {
+  it("replaces End Game with the authoritative result and Return to Lobby", () => {
     renderGame(createGameSnapshot({ phase: "FINISHED" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByText("Return to Lobby")).toBeNull();
+    expect(
+      screen.getByRole("dialog", { name: "Avery Admin wins!" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Return to Lobby" }),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "End Game" })).toBeNull();
   });
 });

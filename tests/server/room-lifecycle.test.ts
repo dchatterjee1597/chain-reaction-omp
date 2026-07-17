@@ -128,7 +128,22 @@ describe("room lifecycle, holds, and exceptional outcomes", () => {
   });
 
   it("aborts to a clean lobby after the three-minute administrator timeout", () => {
-    const started = startReadyLobby(createReadyLobby());
+    const lobby = createReadyLobby(3);
+    const started = startReadyLobby({
+      ...lobby,
+      room: {
+        ...lobby.room,
+        participants: lobby.room.participants.map((participant) =>
+          participant.id === "player-2"
+            ? {
+                ...participant,
+                lobbyRole: "SPECTATING" as const,
+                ready: false,
+              }
+            : participant,
+        ),
+      },
+    });
     const disconnected = applyRoomCommand(
       started,
       {
@@ -157,11 +172,30 @@ describe("room lifecycle, holds, and exceptional outcomes", () => {
     expect(transition.result.status).toBe("APPLIED");
     expect(transition.aggregate.room.phase).toBe("LOBBY");
     expect(transition.aggregate.room.match).toBeNull();
+    expect(transition.result).toMatchObject({ outcome: null });
+    expect(transition.aggregate.room.adminHoldExpiresAt).toBeNull();
+    expect(transition.aggregate.deadlines).toEqual([]);
     expect(
       transition.aggregate.room.participants.every(
         (participant) => !participant.ready,
       ),
     ).toBe(true);
+    expect(
+      transition.aggregate.room.participants.find(
+        ({ id }) => id === "player-2",
+      ),
+    ).toMatchObject({ lobbyRole: "SPECTATING", ready: false });
+    expect(
+      applyRoomCommand(
+        transition.aggregate,
+        {
+          type: "PROCESS_DUE_DEADLINES",
+          clientActionId: "repeated-admin-timeout",
+          actor: { type: "SYSTEM" },
+        },
+        createTestServices({ now: expiresAt + 1 }),
+      ).result,
+    ).toMatchObject({ status: "REJECTED", code: "NO_DUE_DEADLINE" });
   });
 
   it("retains a disconnected lobby guest for ten minutes and cancels expiry on restoration", () => {
@@ -427,6 +461,85 @@ describe("room lifecycle, holds, and exceptional outcomes", () => {
     expect(
       returned.room.participants.every((participant) => !participant.ready),
     ).toBe(true);
+  });
+
+  it("rejects guest and stale Return to Lobby scope while an eliminated administrator retains authority", () => {
+    const services = createTerminalServices({
+      type: "VICTORY",
+      winnerPlayerId: "player-1",
+    });
+    const finished = completePending(
+      placeCurrentPlayer(
+        startReadyLobby(createReadyLobby(), services),
+        services,
+      ),
+      services,
+    );
+    const match = finished.room.match;
+    if (match === null) {
+      throw new Error("Expected finished match.");
+    }
+    const command = {
+      type: "RETURN_TO_LOBBY" as const,
+      clientActionId: "return-scope",
+      matchId: match.matchId,
+      turnNumber: match.turnNumber,
+    };
+    expect(
+      applyRoomCommand(
+        finished,
+        {
+          ...command,
+          actor: { type: "PARTICIPANT", participantId: "player-1" },
+        },
+        services,
+      ).result,
+    ).toMatchObject({ status: "REJECTED", code: "ADMIN_REQUIRED" });
+    expect(
+      applyRoomCommand(
+        finished,
+        {
+          ...command,
+          clientActionId: "return-stale-match",
+          actor: { type: "ADMIN", participantId: "admin" },
+          matchId: "older-match",
+        },
+        services,
+      ).result,
+    ).toMatchObject({ status: "REJECTED", code: "STALE_MATCH_ID" });
+    expect(
+      applyRoomCommand(
+        finished,
+        {
+          ...command,
+          clientActionId: "return-stale-turn",
+          actor: { type: "ADMIN", participantId: "admin" },
+          turnNumber: match.turnNumber + 1,
+        },
+        services,
+      ).result,
+    ).toMatchObject({ status: "REJECTED", code: "STALE_TURN_NUMBER" });
+    const eliminatedAdmin = {
+      ...finished,
+      room: {
+        ...finished.room,
+        match: {
+          ...match,
+          players: match.players.map((player) =>
+            player.participantId === "admin"
+              ? { ...player, eliminated: true }
+              : player,
+          ),
+        },
+      },
+    };
+    expect(
+      applyRoomCommand(
+        eliminatedAdmin,
+        { ...command, actor: { type: "ADMIN", participantId: "admin" } },
+        services,
+      ).result.status,
+    ).toBe("APPLIED");
   });
 
   it("rejects stale move and turn scope on resolution completion and End Game", () => {

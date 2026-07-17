@@ -1,5 +1,6 @@
 import { AppFooter, PageLayout } from "../components/layout";
 import { StatusBanner } from "../components/status";
+import type { SessionSummary } from "../api/types";
 
 export function LandingPage() {
   return (
@@ -67,6 +68,67 @@ export function SessionErrorPage({
       >
         Retry
       </button>
+      <AppFooter />
+    </PageLayout>
+  );
+}
+
+export function TechnicalUnavailablePage({
+  session,
+  onRetry,
+  onReload = () => {
+    window.location.reload();
+  },
+}: Readonly<{
+  session: Extract<SessionSummary, { category: "TECHNICAL_UNAVAILABLE" }>;
+  onRetry: () => void;
+  onReload?: () => void;
+}>) {
+  return (
+    <PageLayout
+      eyebrow="Private room"
+      title="The private room is temporarily unavailable."
+      description="No game action was applied."
+    >
+      <StatusBanner tone="danger" live>
+        Mutable controls are disabled until the server can safely load the
+        authoritative room state.
+      </StatusBanner>
+      {"code" in session ? (
+        <dl
+          className="technical-details"
+          aria-label="Administrator technical details"
+        >
+          <div>
+            <dt>Safe error code</dt>
+            <dd>
+              <code>{session.code}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>Diagnostic ID</dt>
+            <dd>
+              <code>{session.diagnosticId}</code>
+            </dd>
+          </div>
+        </dl>
+      ) : null}
+      <div className="button-row">
+        <button
+          className="button button--primary"
+          type="button"
+          onClick={onRetry}
+        >
+          Retry
+        </button>
+        <button
+          className="button button--secondary"
+          type="button"
+          onClick={onReload}
+        >
+          Reload
+        </button>
+      </div>
       <AppFooter />
     </PageLayout>
   );

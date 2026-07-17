@@ -936,12 +936,27 @@ export class GameRoom extends DurableObject<Env> {
     return result;
   }
 
-  getSessionSummary(
-    value: unknown,
-  ): SessionSummary | TechnicalUnavailableResult {
+  getSessionSummary(value: unknown): SessionSummary {
     const loaded = this.loadSecureAggregate();
     if (loaded.status === "TECHNICAL_UNAVAILABLE") {
-      return loaded;
+      const verifiers = parseCredentialVerifiers(value);
+      if (verifiers !== null && verifiers.adminVerifier !== null) {
+        try {
+          const session = this.securityRepository.getSessionByVerifier(
+            verifiers.adminVerifier,
+          );
+          if (sessionIsActive(session, "ADMIN", Date.now())) {
+            return {
+              category: "TECHNICAL_UNAVAILABLE",
+              code: loaded.code,
+              diagnosticId: loaded.diagnosticId,
+            };
+          }
+        } catch {
+          // A quarantined security store cannot authorize detailed disclosure.
+        }
+      }
+      return { category: "TECHNICAL_UNAVAILABLE" };
     }
     const verifiers = parseCredentialVerifiers(value);
     if (verifiers === null) {

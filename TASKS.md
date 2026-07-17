@@ -295,7 +295,7 @@ Validation recorded on 2026-07-17:
 
 ## Milestone 7 — Cascade and orb animation system
 
-Status: **Status: **complete; accepted by project owner****
+Status: **complete; accepted by project owner; committed as `d14de4b — Implement orb rendering and cascade animation`**
 
 - [x] Capture each validated `MOVE_RESOLUTION` with the compatible authoritative board displayed immediately before it, before the expected same-revision final `FULL_SNAPSHOT` can replace that board.
 - [x] Keep the latest full snapshot authoritative while maintaining only a temporary match-scoped presentation board during a known move; reconcile to the latest compatible target on completion or cancellation.
@@ -330,7 +330,7 @@ Validation recorded on 2026-07-17:
 
 Focused Milestone 7 multi-orb pseudo-3D motion corrective pass:
 
-Status: **implementation complete; awaiting project-owner review; not accepted**
+Status: **complete; accepted by project owner; committed as `d14de4b — Implement orb rendering and cascade animation`**
 
 - [x] Re-read `SPEC.md` and `TASKS.md`, inspect the uncommitted Milestone 7 renderer/integration/reduced-motion/preview/test paths, confirm `main` remains at `3ba493a`, and compare the supplied smartphone-game reference frames.
 - [x] Replace rigid parent-only two-axis tilting with one explicit independently animated motion wrapper per stable sphere under a perspective-preserving formation container.
@@ -363,10 +363,34 @@ Corrective-pass validation recorded on 2026-07-17:
 
 ## Milestone 8 — Administrator controls and exceptional outcomes
 
-Status: **not started**
+Status: **complete; accepted by project owner**
 
-- Complete End Game, Return to Lobby, administrator-disconnect hold/timeout, technical draw/error presentation, diagnostics, and all exceptional reset paths.
-- Add tests for aborts during cascades and administrator elimination/disconnection.
+- [x] Preserve the authoritative End Game lifecycle in every running substate, including cascades, guest waits, and administrator elimination, with confirmation, one pending action, immediate presentation cancellation after a successful send, and no optimistic reset or result.
+- [x] Add an administrator-only Return to Lobby control for every authoritative finished outcome, one scoped pending action per activation, retry after rejection, and authoritative `ROOM_RESET`/lobby reconciliation without optimistic clearing.
+- [x] Make ordinary outcomes guest-safe and expose only a bounded safe code and diagnostic ID through an exact administrator-only full-snapshot field for technical outcomes.
+- [x] Add independent exact runtime validation for outcome keys, identifiers, diagnostic consistency, role privacy, hold semantics, and impossible phase/outcome combinations.
+- [x] Present authoritative victory, technical draw, and technical error snapshots in focused non-dismissible accessible dialogs, including reconnect, refresh, late-spectator, frozen-board, and eliminated-administrator behavior.
+- [x] Allow an ordinary decisive victory wave to finish before showing its dialog while immediately cancelling travellers, cues, timers, and stale callbacks for technical outcomes, aborts, resets, and match replacement.
+- [x] Add the persisted `adminHoldExpiresAt` to authenticated full snapshots, retain the running board/substate during holds, disable input, and render a display-only absolute `m:ss` countdown with a neutral zero state and cleanup.
+- [x] Preserve administrator reconnection recovery and the authoritative three-minute alarm reset, including idempotent repeated/stale alarm handling, readiness reset, session/identity preservation, and unchanged Playing/Spectating preferences.
+- [x] Add exact generic and administrator technical-unavailable bootstrap categories, terminal realtime handling, bounded Retry/Reload behavior, locked controls, and strict session-authorized diagnostic disclosure.
+- [x] Extend `/__ui-preview` with all required fictional administrator/guest result, hold, zero-timer, End Game confirmation, and technical-unavailable fixtures using production components without network activity.
+- [x] Add focused domain, alarm, WebSocket, protocol/privacy, transport, session, result, action, countdown, animation, accessibility, preview, and lifecycle regressions while preserving the 344-test accepted baseline.
+- [x] Update README.md, run the complete validation matrix, visually inspect the required desktop preview sizes and role variants, remove the startup profile, stop the local server, and leave all changes uncommitted for independent review.
+
+Validation recorded on 2026-07-17:
+
+- `npm test`: 30 files passed, 369 tests passed (219 Worker/domain tests and 150 client tests), preserving the complete accepted 344-test Milestone 7 baseline and adding 25 focused Milestone 8 tests.
+- `git diff --check`, `npm run typecheck`, `npm run lint`, and `npm run format:check`: passed.
+- `npm run build`: passed for Worker and client production environments.
+- `npm run check`: passed, including its repeated typecheck, lint, format, 369-test, and production-build stages.
+- `npx wrangler check startup`: passed with local Wrangler 4.111.0; the generated `worker-startup.cpuprofile` was removed and final `Test-Path` returned `False`.
+- `npm audit`: passed with 0 vulnerabilities.
+- `/__ui-preview` was visually inspected at approximately 1366 × 768 and 1024 × 640 across administrator/guest victory, technical draw/error, hold, zero-timer, and confirmation states. Both viewports reported `scrollWidth === clientWidth`, with no horizontal overflow or browser console warning/error. The local server was stopped afterward.
+- Expected missing-local-secret warnings remain because no real credentials were generated, written, uploaded, or configured.
+- `SPEC.md`, dependency manifests, and engine game rules were unchanged.
+- No destructive recovery tooling, Milestone 9 work, commit, push, deployment, secret operation, or remote-resource operation was performed.
+- Review decision on 2026-07-17: **Milestone 8 was accepted by the project owner.**
 
 ## Milestone 9 — End-to-end testing, hardening, and deployment preparation
 

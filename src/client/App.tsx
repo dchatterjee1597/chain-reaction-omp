@@ -9,6 +9,7 @@ import {
   LoadingPage,
   NotFoundPage,
   SessionErrorPage,
+  TechnicalUnavailablePage,
 } from "./views/static-pages";
 import { UiPreviewPage } from "./views/ui-preview";
 
@@ -46,6 +47,14 @@ function AdminRoute() {
   if (state.session === null) {
     return <SessionErrorPage onRetry={state.refresh} />;
   }
+  if (state.session.category === "TECHNICAL_UNAVAILABLE") {
+    return (
+      <TechnicalUnavailablePage
+        session={state.session}
+        onRetry={state.refresh}
+      />
+    );
+  }
   return (
     <>
       <RealtimeStatus
@@ -77,6 +86,14 @@ function JoinRoute() {
   }
   if (state.session === null) {
     return <SessionErrorPage onRetry={state.refresh} />;
+  }
+  if (state.session.category === "TECHNICAL_UNAVAILABLE") {
+    return (
+      <TechnicalUnavailablePage
+        session={state.session}
+        onRetry={state.refresh}
+      />
+    );
   }
   return (
     <>
