@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from "react";
 
 import { getSession } from "../api/client";
 import type { SessionSummary } from "../api/types";
-import type { FullSnapshot } from "../../shared/protocol";
+import type {
+  ClientAction,
+  FullSnapshot,
+  ServerEvent,
+} from "../../shared/protocol";
 import {
   createRealtimeTransport,
   type RealtimeConnectionState,
@@ -17,6 +21,11 @@ import {
 
 export type SessionState = Readonly<{
   session: SessionSummary | null;
+  realtimeSnapshot: FullSnapshot | null;
+  lastActionResult: Extract<
+    ServerEvent,
+    { type: "ACTION_ACCEPTED" | "ACTION_REJECTED" }
+  > | null;
   loading: boolean;
   refreshError: boolean;
   connectionState: RealtimeConnectionState | null;
@@ -24,6 +33,7 @@ export type SessionState = Readonly<{
   mutableControlsDisabled: boolean;
   refresh: () => void;
   retryConnection: () => void;
+  sendRealtimeAction: (action: ClientAction) => boolean;
 }>;
 
 function sessionFromSnapshot(
@@ -86,6 +96,13 @@ export function useSession(): SessionState {
     useState<RealtimeConnectionState | null>(null);
   const [synchronizationState, setSynchronizationState] =
     useState<RealtimeSynchronizationState | null>(null);
+  const [realtimeSnapshot, setRealtimeSnapshot] = useState<FullSnapshot | null>(
+    null,
+  );
+  const [lastActionResult, setLastActionResult] = useState<Extract<
+    ServerEvent,
+    { type: "ACTION_ACCEPTED" | "ACTION_REJECTED" }
+  > | null>(null);
   const pollerRef = useRef<SessionPoller | null>(null);
   const transportRef = useRef<RealtimeTransport | null>(null);
   const latestSessionRef = useRef<SessionSummary | null>(null);
@@ -109,6 +126,7 @@ export function useSession(): SessionState {
                 };
                 latestSessionRef.current = invalidated;
                 setSession(invalidated);
+                setRealtimeSnapshot(null);
               }
             },
             onSnapshot(snapshot) {
@@ -120,10 +138,17 @@ export function useSession(): SessionState {
                 latestSessionRef.current = synchronizedSession;
                 setSession(synchronizedSession);
               }
+              setRealtimeSnapshot(snapshot);
               setRefreshError(false);
               poller.stop();
             },
             onEvent(event) {
+              if (
+                event.type === "ACTION_ACCEPTED" ||
+                event.type === "ACTION_REJECTED"
+              ) {
+                setLastActionResult(event);
+              }
               if (event.type !== "ADMISSION_DECIDED") {
                 return;
               }
@@ -136,6 +161,7 @@ export function useSession(): SessionState {
                 setSession(denied);
                 setConnectionState(null);
                 setSynchronizationState(null);
+                setRealtimeSnapshot(null);
                 transportRef.current?.stop();
               } else if (event.payload.decision === "EXPIRED") {
                 const unavailable: SessionSummary = {
@@ -145,6 +171,7 @@ export function useSession(): SessionState {
                 setSession(unavailable);
                 setConnectionState(null);
                 setSynchronizationState(null);
+                setRealtimeSnapshot(null);
                 transportRef.current?.stop();
               }
             },
@@ -167,6 +194,8 @@ export function useSession(): SessionState {
 
   return {
     session,
+    realtimeSnapshot,
+    lastActionResult,
     loading,
     refreshError,
     connectionState,
@@ -181,5 +210,6 @@ export function useSession(): SessionState {
     retryConnection: () => {
       transportRef.current?.retry();
     },
+    sendRealtimeAction: (action) => transportRef.current?.send(action) ?? false,
   };
 }

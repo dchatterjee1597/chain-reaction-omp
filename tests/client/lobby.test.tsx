@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AdminDashboard } from "../../src/client/admin/admin-view";
@@ -318,11 +324,51 @@ describe("ready lobby presentation and actions", () => {
     expect(screen.queryByRole("button", { name: "Set Ready" })).toBeNull();
   });
 
-  it("requires no inline style attributes and keeps the preview network-free", () => {
+  it("uses only validated colour custom properties and keeps the preview network-free", () => {
     const fetchMock = vi.fn();
+    const webSocketMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("WebSocket", webSocketMock);
     const { container } = render(<UiPreviewPage />);
-    expect(container.querySelector("[style]")).toBeNull();
+    const styled = [...container.querySelectorAll<HTMLElement>("[style]")];
+    expect(styled.length).toBeGreaterThan(0);
+    expect(
+      styled.every((element) =>
+        /^--player-colour: #[0-9A-F]{6};$/u.test(
+          element.getAttribute("style") ?? "",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      screen.getByRole("heading", { name: "Milestone 6 UI preview" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Active player’s turn" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Another player’s turn" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Spectator view" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Finished board" }),
+    ).toBeTruthy();
+    const availableCell = container.querySelector<HTMLButtonElement>(
+      "[data-game-cell]:not(:disabled)",
+    );
+    if (availableCell !== null) {
+      fireEvent.click(availableCell);
+    }
+    const endGame = screen.getAllByRole("button", { name: "End Game" })[0];
+    if (endGame !== undefined) {
+      fireEvent.click(endGame);
+    }
+    const dialog = screen.getByRole("dialog", {
+      name: "End the current game for everyone?",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "End Game" }));
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(webSocketMock).not.toHaveBeenCalled();
   });
 });

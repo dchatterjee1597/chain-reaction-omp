@@ -2,6 +2,7 @@ import { AdminDashboard, AdminLoginView } from "./admin/admin-view";
 import { RealtimeStatus, StatusBanner } from "./components/status";
 import { useSession } from "./hooks/use-session";
 import { GenericUnavailableInvitation, JoinView } from "./join/join-view";
+import { GameLoadingView, GameView } from "./game/game-view";
 import { resolveAppRoute } from "./routing";
 import {
   LandingPage,
@@ -53,11 +54,15 @@ function AdminRoute() {
       />
       {state.refreshError ? <RefreshWarning onRetry={state.refresh} /> : null}
       {state.session.category === "ADMIN" ? (
-        <AdminDashboard
-          session={state.session}
-          onRefresh={state.refresh}
-          interactionDisabled={state.mutableControlsDisabled}
-        />
+        state.session.phase === "LOBBY" ? (
+          <AdminDashboard
+            session={state.session}
+            onRefresh={state.refresh}
+            interactionDisabled={state.mutableControlsDisabled}
+          />
+        ) : (
+          <AuthenticatedGameRoute state={state} category="ADMIN" />
+        )
       ) : (
         <AdminLoginView onAuthenticated={state.refresh} />
       )}
@@ -80,13 +85,54 @@ function JoinRoute() {
         onRetry={state.retryConnection}
       />
       {state.refreshError ? <RefreshWarning onRetry={state.refresh} /> : null}
-      <JoinView
-        session={state.session}
-        onRefresh={state.refresh}
-        interactionDisabled={state.mutableControlsDisabled}
-      />
+      {state.session.category === "GUEST" && state.session.phase !== "LOBBY" ? (
+        <AuthenticatedGameRoute state={state} category="GUEST" />
+      ) : (
+        <JoinView
+          session={state.session}
+          onRefresh={state.refresh}
+          interactionDisabled={state.mutableControlsDisabled}
+        />
+      )}
     </>
   );
+}
+
+function AuthenticatedGameRoute({
+  state,
+  category,
+}: Readonly<{
+  state: ReturnType<typeof useSession>;
+  category: "ADMIN" | "GUEST";
+}>) {
+  const snapshot = state.realtimeSnapshot;
+  if (
+    snapshot?.category !== category ||
+    snapshot.match === null ||
+    snapshot.lobby.phase === "LOBBY"
+  ) {
+    return <GameLoadingView username={authenticatedUsername(state)} />;
+  }
+  return (
+    <GameView
+      key={snapshot.match.matchId}
+      snapshot={snapshot}
+      connectionState={state.connectionState}
+      synchronizationState={state.synchronizationState}
+      lastActionResult={state.lastActionResult}
+      sendAction={state.sendRealtimeAction}
+    />
+  );
+}
+
+function authenticatedUsername(state: ReturnType<typeof useSession>): string {
+  switch (state.session?.category) {
+    case "ADMIN":
+    case "GUEST":
+      return state.session.participant.username;
+    default:
+      return "participant";
+  }
 }
 
 function RefreshWarning({ onRetry }: Readonly<{ onRetry: () => void }>) {

@@ -9,6 +9,7 @@ import {
   type ServerEvent,
 } from "../../src/shared/protocol";
 import { createAdminSession } from "./fixtures";
+import { createGameSnapshot } from "./game-fixtures";
 
 vi.mock("../../src/client/api/client", () => ({
   getSession: vi.fn(),
@@ -66,11 +67,15 @@ function fullSnapshotEvent(
   snapshot: FullSnapshot,
   roomRevision: number,
 ): ServerEvent {
+  const matchId =
+    snapshot.category === "ADMIN" || snapshot.category === "GUEST"
+      ? (snapshot.match?.matchId ?? null)
+      : null;
   return {
     protocolVersion: PROTOCOL_VERSION,
     type: "FULL_SNAPSHOT",
     roomRevision,
-    matchId: null,
+    matchId,
     payload: { snapshot },
   };
 }
@@ -96,6 +101,61 @@ afterEach(() => {
 });
 
 describe("synchronized session store", () => {
+  it("keeps an HTTP RUNNING bootstrap boardless until the authoritative full snapshot arrives", async () => {
+    const game = createGameSnapshot();
+    if (game.category !== "ADMIN") {
+      throw new Error("Expected administrator game fixture.");
+    }
+    vi.mocked(getSession).mockResolvedValue({
+      category: "ADMIN",
+      participant: game.participant,
+      phase: "RUNNING",
+      roomRevision: 20,
+      roster: game.lobby.roster,
+      lobby: game.lobby,
+      pendingAdmissions: [],
+    });
+    const { result, unmount } = renderHook(() => useSession());
+    await flushSessionLoad();
+    expect(result.current.session).toMatchObject({ phase: "RUNNING" });
+    expect(result.current.realtimeSnapshot).toBeNull();
+
+    const socket = HookWebSocket.instances[0];
+    act(() => {
+      socket?.open();
+      socket?.receive(fullSnapshotEvent(game, game.lobby.roomRevision));
+    });
+    expect(result.current.realtimeSnapshot).toEqual(game);
+    expect(result.current.session).toMatchObject({
+      category: "ADMIN",
+      phase: "RUNNING",
+      roomRevision: game.lobby.roomRevision,
+    });
+
+    const match = game.match;
+    if (match === null) {
+      throw new Error("Expected game fixture match.");
+    }
+
+    act(() => {
+      result.current.sendRealtimeAction({
+        protocolVersion: PROTOCOL_VERSION,
+        type: "PLACE_ORB",
+        payload: {
+          clientActionId: "hook-action-1",
+          matchId: match.matchId,
+          turnNumber: match.turnNumber,
+          row: 0,
+          column: 0,
+        },
+      });
+    });
+    expect(
+      (socket?.sent ?? []).map((value) => JSON.parse(value) as unknown),
+    ).toContainEqual(expect.objectContaining({ type: "PLACE_ORB" }));
+    unmount();
+  });
+
   it("stops bootstrap polling after a healthy FULL_SNAPSHOT", async () => {
     vi.mocked(getSession).mockResolvedValue(createAdminSession());
     const { result, unmount } = renderHook(() => useSession());

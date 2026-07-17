@@ -54,6 +54,16 @@ Application close codes are stable protocol constants:
 
 The React client bootstraps from `/api/session`, then hydrates its synchronized store from the first validated `FULL_SNAPSHOT`. The temporary five-second poller stops at that point and never overlaps a healthy socket. A revision gap keeps the healthy socket connected but marks the store as reconciling, sends one snapshot request, and input-locks mutable controls until a validated replacement `FULL_SNAPSHOT` is installed. Socket loss disables mutable controls and uses bounded exponential reconnect with jitter; visibility restoration reconnects immediately.
 
+## Milestone 6 game interface
+
+Authenticated administrator and guest clients render the running or finished match only after a runtime-validated realtime `FULL_SNAPSHOT` supplies the authoritative match. An HTTP session that reports `RUNNING` or `FINISHED` shows a synchronization placeholder until that snapshot arrives; the client never fabricates an empty board or keeps a second board model.
+
+The desktop game view contains a dark fixed-order sidebar and the 11 × 6 board. The sidebar shows the current turn, connection and elimination states, spectators derived from the approved roster, and the administrator-only End Game control during `RUNNING`. Board cells are native buttons with one-based accessible coordinates and occupancy/availability text. A legal-looking activation sends the existing `PLACE_ORB` WebSocket action with the current match ID and turn number, then waits for an authoritative replacement snapshot without locally changing ownership, orb count, turn, elimination, or outcome.
+
+Milestone 6 intentionally uses a static numeric count marker for occupied cells. Orb formations, continuous orb motion, travelling cascade waves, result dialogs, Return to Lobby, and final administrator-disconnection countdown treatment remain deferred to Milestones 7 and 8.
+
+The development-only `/__ui-preview` route contains fictional, socket-free examples for active, waiting, spectator, eliminated/disconnected, resolving, administrator-hold, finished, and administrator-control states. Run `npm run dev`, open the local `/__ui-preview` URL at a desktop viewport, and stop the server when inspection is complete. Preview actions use a no-op controller and make no HTTP or WebSocket request.
+
 ## Manual two-browser realtime test
 
 1. Run `npm run generate:secrets`. Save the generated `ADMIN_PASSPHRASE` privately. This command prints values but does not write files, upload secrets, or create Cloudflare resources.
@@ -62,5 +72,5 @@ The React client bootstraps from `/api/session`, then hydrates its synchronized 
 4. In a normal browser profile, open `/admin`, sign in with the locally generated administrator passphrase, and confirm the realtime status becomes `Connected`.
 5. In another browser profile or private window, open `/join/<locally generated INVITE_TOKEN>`. Do not add a real invitation URL to tracked documentation.
 6. Verify host presence changes immediately, submit an admission request, accept or deny it, and confirm both profiles update without the old five-second delay.
-7. For an accepted guest, verify roster membership, username, Playing/Spectating role, Ready state, and Start Game update in realtime. The running view must remain the `Match started — game interface pending` placeholder.
+7. For an accepted guest, verify roster membership, username, Playing/Spectating role, Ready state, and Start Game update in realtime. After Start Game, confirm the first authoritative full snapshot replaces the synchronization placeholder with the fixed board and sidebar.
 8. Close and reopen the guest tab to verify disconnected status, Ready reset, identity restoration, and retention cancellation. Open a second tab with the same approved session to verify the exact duplicate-tab message. Close the administrator tab during a running match, then reopen it to verify hold and restoration behavior.

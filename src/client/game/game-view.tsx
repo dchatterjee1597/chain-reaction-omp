@@ -1,0 +1,332 @@
+import { useMemo, useState } from "react";
+
+import {
+  PROTOCOL_VERSION,
+  type AdministratorSnapshot,
+  type ClientAction,
+  type GuestSnapshot,
+  type ServerEvent,
+} from "../../shared/protocol";
+import { createClientActionId } from "../api/client";
+import { ConfirmDialog } from "../components/confirm-dialog";
+import { AppFooter, PageLayout } from "../components/layout";
+import type {
+  RealtimeConnectionState,
+  RealtimeSynchronizationState,
+} from "../transport/realtime-transport";
+import { GameBoard } from "./game-board";
+import { MatchSidebar } from "./match-sidebar";
+
+type GameSnapshot = AdministratorSnapshot | GuestSnapshot;
+type ActionResult = Extract<
+  ServerEvent,
+  { type: "ACTION_ACCEPTED" | "ACTION_REJECTED" }
+>;
+
+type PendingAction =
+  | Readonly<{
+      type: "PLACE_ORB";
+      clientActionId: string;
+      matchId: string;
+      turnNumber: number;
+      substate: "AWAITING_INPUT" | "RESOLVING_CASCADE";
+      boardKey: string;
+    }>
+  | Readonly<{
+      type: "ADMIN_END_GAME";
+      clientActionId: string;
+      matchId: string;
+    }>;
+
+export type GameController = Readonly<{
+  connectionState: RealtimeConnectionState | null;
+  synchronizationState: RealtimeSynchronizationState | null;
+  lastActionResult: ActionResult | null;
+  sendAction: (action: ClientAction) => boolean;
+}>;
+
+export function GameLoadingView({ username }: Readonly<{ username: string }>) {
+  return (
+    <PageLayout
+      eyebrow="Private match"
+      title="Synchronizing the game"
+      description={`Signed in as ${username}. Waiting for the first authoritative realtime match snapshot.`}
+      wide
+    >
+      <p className="game-loading-status" role="status" aria-live="polite">
+        Loading the current board…
+      </p>
+    </PageLayout>
+  );
+}
+
+export function GameView({
+  snapshot,
+  connectionState,
+  synchronizationState,
+  lastActionResult,
+  sendAction,
+}: Readonly<{ snapshot: GameSnapshot } & GameController>) {
+  return (
+    <main className="game-page-shell">
+      <header className="game-page-header">
+        <div>
+          <p className="eyebrow">Private match</p>
+          <h1>Chain Reaction</h1>
+        </div>
+        <p>
+          Signed in as <strong>{snapshot.participant.username}</strong>
+        </p>
+      </header>
+      <GameInterface
+        snapshot={snapshot}
+        connectionState={connectionState}
+        synchronizationState={synchronizationState}
+        lastActionResult={lastActionResult}
+        sendAction={sendAction}
+      />
+      <AppFooter />
+    </main>
+  );
+}
+
+export function GameInterface({
+  snapshot,
+  connectionState,
+  synchronizationState,
+  lastActionResult,
+  sendAction,
+}: Readonly<{ snapshot: GameSnapshot } & GameController>) {
+  const match = snapshot.match;
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(
+    null,
+  );
+  const [confirmEndGame, setConfirmEndGame] = useState(false);
+  const boardKey = useMemo(
+    () => JSON.stringify(match?.board ?? null),
+    [match?.board],
+  );
+  const transportSafe =
+    connectionState === "CONNECTED" && synchronizationState === "SYNCHRONIZED";
+  const pendingRejected =
+    pendingAction !== null &&
+    lastActionResult?.type === "ACTION_REJECTED" &&
+    lastActionResult.payload.clientActionId === pendingAction.clientActionId;
+  const pendingReconciled =
+    pendingAction !== null &&
+    (match === null ||
+      snapshot.lobby.phase !== "RUNNING" ||
+      pendingAction.matchId !== match.matchId ||
+      (pendingAction.type === "PLACE_ORB" &&
+        (pendingAction.turnNumber !== match.turnNumber ||
+          pendingAction.substate !== match.substate ||
+          pendingAction.boardKey !== boardKey)));
+  const activePendingAction =
+    transportSafe && !pendingRejected && !pendingReconciled
+      ? pendingAction
+      : null;
+
+  if (match === null) {
+    return null;
+  }
+
+  const currentPlayer = match.players.find(
+    ({ turnOrderIndex }) => turnOrderIndex === match.currentTurnOrderIndex,
+  );
+  if (currentPlayer === undefined) {
+    return null;
+  }
+  const localPlayer = match.players.find(
+    ({ participantId }) => participantId === snapshot.participant.id,
+  );
+  const currentPlayerConnected =
+    snapshot.lobby.roster.find(({ id }) => id === currentPlayer.participantId)
+      ?.connected ?? false;
+  const localCanTakeTurn =
+    snapshot.lobby.phase === "RUNNING" &&
+    transportSafe &&
+    snapshot.lobby.adminConnected &&
+    snapshot.participant.connected &&
+    currentPlayerConnected &&
+    match.substate === "AWAITING_INPUT" &&
+    localPlayer !== undefined &&
+    !localPlayer.eliminated &&
+    localPlayer.participantId === currentPlayer.participantId &&
+    activePendingAction === null;
+  const statusText = getMatchStatus({
+    snapshot,
+    currentPlayer,
+    currentPlayerConnected,
+    localPlayer,
+    connectionState,
+    synchronizationState,
+    pendingAction: activePendingAction,
+  });
+
+  const placeOrb = (row: number, column: number): void => {
+    const cell = match.board[row]?.[column];
+    if (
+      !localCanTakeTurn ||
+      cell === undefined ||
+      (cell.ownerPlayerId !== null &&
+        cell.ownerPlayerId !== snapshot.participant.id)
+    ) {
+      return;
+    }
+    const clientActionId = createClientActionId();
+    const action: ClientAction = {
+      protocolVersion: PROTOCOL_VERSION,
+      type: "PLACE_ORB",
+      payload: {
+        clientActionId,
+        matchId: match.matchId,
+        turnNumber: match.turnNumber,
+        row,
+        column,
+      },
+    };
+    if (sendAction(action)) {
+      setPendingAction({
+        type: "PLACE_ORB",
+        clientActionId,
+        matchId: match.matchId,
+        turnNumber: match.turnNumber,
+        substate: match.substate,
+        boardKey,
+      });
+    }
+  };
+
+  const endGame = (): void => {
+    if (
+      snapshot.category !== "ADMIN" ||
+      snapshot.lobby.phase !== "RUNNING" ||
+      !transportSafe ||
+      activePendingAction !== null
+    ) {
+      return;
+    }
+    const clientActionId = createClientActionId();
+    const action: ClientAction = {
+      protocolVersion: PROTOCOL_VERSION,
+      type: "ADMIN_END_GAME",
+      payload: {
+        clientActionId,
+        matchId: match.matchId,
+        turnNumber: match.turnNumber,
+      },
+    };
+    if (sendAction(action)) {
+      setPendingAction({
+        type: "ADMIN_END_GAME",
+        clientActionId,
+        matchId: match.matchId,
+      });
+      setConfirmEndGame(false);
+    }
+  };
+
+  return (
+    <div className="game-layout">
+      <MatchSidebar
+        snapshot={snapshot}
+        statusText={statusText}
+        endGamePending={activePendingAction?.type === "ADMIN_END_GAME"}
+        endGameDisabled={!transportSafe || activePendingAction !== null}
+        onEndGame={() => {
+          setConfirmEndGame(true);
+        }}
+      />
+      <GameBoard
+        board={match.board}
+        players={match.players}
+        localParticipantId={snapshot.participant.id}
+        inputAvailable={localCanTakeTurn}
+        wireframeColour={currentPlayer.colour}
+        onActivate={placeOrb}
+      />
+      {confirmEndGame && transportSafe && !pendingRejected ? (
+        <ConfirmDialog
+          title="End the current game for everyone?"
+          description="The board will remain unchanged until the server authoritatively returns everyone to the lobby."
+          confirmLabel="End Game"
+          pendingLabel="Ending game…"
+          pending={activePendingAction?.type === "ADMIN_END_GAME"}
+          onCancel={() => {
+            setConfirmEndGame(false);
+          }}
+          onConfirm={endGame}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function getMatchStatus({
+  snapshot,
+  currentPlayer,
+  currentPlayerConnected,
+  localPlayer,
+  connectionState,
+  synchronizationState,
+  pendingAction,
+}: Readonly<{
+  snapshot: GameSnapshot;
+  currentPlayer: NonNullable<GameSnapshot["match"]>["players"][number];
+  currentPlayerConnected: boolean;
+  localPlayer:
+    NonNullable<GameSnapshot["match"]>["players"][number] | undefined;
+  connectionState: RealtimeConnectionState | null;
+  synchronizationState: RealtimeSynchronizationState | null;
+  pendingAction: PendingAction | null;
+}>): string {
+  const match = snapshot.match;
+  if (match === null) {
+    return "Synchronizing game state…";
+  }
+  if (snapshot.lobby.phase === "FINISHED") {
+    return "Match finished.";
+  }
+  if (connectionState !== "CONNECTED") {
+    if (connectionState === "DUPLICATE_TAB") {
+      return "This game session is already open in another tab.";
+    }
+    if (connectionState === "SESSION_INVALIDATED") {
+      return "Your session is no longer available.";
+    }
+    if (connectionState === "PROTOCOL_MISMATCH") {
+      return "Reload to use the current game protocol.";
+    }
+    return connectionState === "RETRY_REQUIRED"
+      ? "Connection retry required."
+      : "Reconnecting to the game…";
+  }
+  if (synchronizationState === "RECOVERING_GAP") {
+    return "Recovering the latest authoritative game state…";
+  }
+  if (synchronizationState !== "SYNCHRONIZED") {
+    return "Synchronizing game state…";
+  }
+  if (!snapshot.lobby.adminConnected) {
+    return "Game paused — waiting for the administrator to reconnect.";
+  }
+  if (match.substate === "RESOLVING_CASCADE") {
+    return `Resolving ${currentPlayer.usernameAtStart}’s move…`;
+  }
+  if (!currentPlayerConnected) {
+    return `Waiting for ${currentPlayer.usernameAtStart} to reconnect.`;
+  }
+  if (pendingAction?.type === "PLACE_ORB") {
+    return "Move sent — waiting for server…";
+  }
+  if (localPlayer === undefined) {
+    return `Spectating — ${currentPlayer.usernameAtStart}’s turn.`;
+  }
+  if (localPlayer.eliminated) {
+    return `You are eliminated — ${currentPlayer.usernameAtStart}’s turn.`;
+  }
+  if (localPlayer.participantId === currentPlayer.participantId) {
+    return "Your turn — choose an empty cell or one you own.";
+  }
+  return `${currentPlayer.usernameAtStart}’s turn.`;
+}

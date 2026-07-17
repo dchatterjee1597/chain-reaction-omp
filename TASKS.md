@@ -204,7 +204,7 @@ Corrective-pass validation recorded on 2026-07-16:
 
 ## Milestone 5 — WebSocket synchronization and presence
 
-Status: **implemented; focused corrective pass awaiting project-owner review**
+Status: **complete; focused corrective pass accepted by project owner; committed as `76d383a — Implement realtime synchronization and presence`**
 
 - [x] Replace the placeholder upgrade with the Durable Object WebSocket Hibernation API and keep all recoverable connection state in safe runtime-validated attachments, durable session/room state, and attached sockets.
 - [x] Add the explicit `chain-reaction.v1` shared protocol with independent exact-field runtime validation, a 16 KiB inbound ceiling, bounded violation/rate handling, documented close codes, and all required server events and client actions.
@@ -260,10 +260,38 @@ Corrective-pass validation recorded on 2026-07-17:
 
 ## Milestone 6 — Main board and sidebar interface
 
-Status: **not started**
+Status: **complete; accepted by project owner**
 
-- Build the desktop-first 11 × 6 board, turn-order sidebar, spectators, connection/elimination status, administrator controls, accessibility states, and input locking.
-- Add UI behaviour tests without optimistic board authority.
+- [x] Preserve the accepted HTTP bootstrap and realtime transport while retaining the latest role-appropriate, runtime-validated authoritative full snapshot for game rendering and WebSocket action dispatch.
+- [x] Replace the RUNNING/FINISHED placeholder only after an ADMIN or GUEST full snapshot supplies a match; retain a concise synchronization state before that point and return cleanly to the accepted lobby after an authoritative reset.
+- [x] Add focused `src/client/game/` board, sidebar, and orchestration components without importing or copying the engine and without adding a client state-management system or dependency.
+- [x] Render the fixed row-major 11 × 6 board as 66 square native buttons with acting-player wireframe colour and intentionally temporary static numeric occupied-cell markers.
+- [x] Render fixed turn order, explicit current-turn identity, administrator/You badges, independent connection and elimination markers, and neutral spectators derived from the approved roster outside the match-player IDs.
+- [x] Implement status text for local, other-player, spectator, disconnected-current-player, resolving, administrator-hold, transport-recovery, pending-move, and generic finished states.
+- [x] Enforce the complete observable input-lock matrix for role, phase, match, transport, synchronization/revision recovery, administrator/current/local connection, elimination, turn, cascade resolution, pending submission, cell ownership, and replaced match IDs.
+- [x] Dispatch exact accepted `PLACE_ORB` actions with fresh opaque IDs and authoritative match/turn scope while preventing duplicate submission, optimistic board/turn changes, and visible opponent-cell or rejection feedback.
+- [x] Add the administrator-only RUNNING End Game control, exact accessible confirmation question, accepted `ADMIN_END_GAME` action, safe pending/rejection handling, and no optimistic reset.
+- [x] Add polite live turn/lock announcements, one-based accessible cell names, colour-supplementing text, native button keyboard semantics, and strong focus-visible styling.
+- [x] Extend `/__ui-preview` to Milestone 6 with eight fictional socket-free game fixtures using the production components and a no-op controller.
+- [x] Add focused authoritative routing, transport/store, board, sidebar, status, accessibility, locking, no-optimism, End Game, match-replacement, and preview-network-isolation tests while preserving all accepted tests.
+- [x] Update README.md with the authoritative game-interface flow, temporary count-marker limitation, controls, deferrals, and local preview procedure.
+- [x] Complete the full validation matrix, visually inspect representative desktop preview sizes, record exact totals, and stop for project-owner review without beginning Milestone 7.
+
+Validation recorded on 2026-07-17:
+
+- `git diff --check`: passed.
+- `npm run typecheck`: passed; Wrangler-generated bindings are current and all strict TypeScript projects compile.
+- `npm run lint`: passed with zero warnings.
+- `npm run format:check`: passed.
+- `npm test`: 24 files passed, 310 tests passed (209 Worker/domain tests and 101 client tests), preserving all 273 accepted Milestone 5 tests and adding 37 focused client tests.
+- `npm run build`: passed for Worker and client production environments.
+- `npm run check`: passed, including its repeated typecheck, lint, format, 310-test, and production-build stages.
+- `npx wrangler check startup`: passed; the generated local CPU profile was removed afterward.
+- `npm audit`: passed with 0 vulnerabilities.
+- `/__ui-preview` was visually inspected at 1366 × 768 and 1024 × 640 without horizontal overflow or console warnings.
+- Expected missing-local-secret warnings remain because no real secrets have been generated or configured.
+- `SPEC.md` and dependency manifests were unchanged.
+- No final orb/cascade animation, result dialog, Return to Lobby interface, Milestone 7 work, commit, push, deployment, secret operation, or remote-resource operation was performed.
 
 ## Milestone 7 — Cascade and orb animation system
 
