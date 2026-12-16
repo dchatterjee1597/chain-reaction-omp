@@ -2,31 +2,14 @@ import { AppFooter, PageLayout } from "../components/layout";
 import { StatusBanner } from "../components/status";
 import type { SessionSummary } from "../api/types";
 
-export function LandingPage() {
-  return (
-    <PageLayout
-      eyebrow="Private multiplayer"
-      title="Chain Reaction"
-      description="A private, server-authoritative strategy game for a small group of friends."
-    >
-      <div className="landing-actions">
-        <a className="button button--primary" href="/admin">
-          Administrator entry
-        </a>
-        <p>
-          Guests join only through a private invitation supplied by the host.
-        </p>
-      </div>
-    </PageLayout>
-  );
-}
+export { LandingPage } from "../public/home";
 
 export function NotFoundPage() {
   return (
     <PageLayout
       eyebrow="Unknown route"
       title="Page not found"
-      description="This address is not part of the private game application."
+      description="This address is not part of the game."
     >
       <a className="button button--primary" href="/">
         Return home

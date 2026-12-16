@@ -652,8 +652,7 @@ function isCascadeWaves(value: unknown): boolean {
       "decisiveWinnerPlayerId",
     ]);
     return (
-      wave !== null &&
-      wave.waveIndex === waveIndex &&
+      wave?.waveIndex === waveIndex &&
       Array.isArray(wave.sources) &&
       wave.sources.length <= PROTOCOL_BOARD_ROWS * PROTOCOL_BOARD_COLUMNS &&
       wave.sources.every((sourceValue) => {

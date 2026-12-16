@@ -1,5 +1,7 @@
 # Controlled first-deployment runbook
 
+> This historical private-release procedure predates public play. The current build also exposes public rooms without an invitation and adds the v2 SQLite migration for PUBLIC_LOBBY. Before rollout, rehearse both bindings in staging, verify the private room survives the upgrade, and test public creation, joining, reconnect, forfeit, solo and rollback. Do not treat the historical release record as evidence that v2 has been deployed.
+
 > **STOP:** Stage 9C1 is production preflight only. Completing it is not approval to generate credentials, create a production secrets file, upload code or secrets, apply the Durable Object migration, deploy, send production smoke traffic, or create production room/session data.
 
 This runbook follows current Cloudflare guidance for [Workers secrets](https://developers.cloudflare.com/workers/configuration/secrets/), [Wrangler commands](https://developers.cloudflare.com/workers/wrangler/commands/workers/), [Durable Object migrations](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/), [preview URL limitations](https://developers.cloudflare.com/workers/versions-and-deployments/preview-urls/), and [rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/).
@@ -114,7 +116,7 @@ Immediately before deployment, confirm:
 - all release checks still pass;
 - the authenticated Cloudflare account and configured Worker name `chain-reaction-omp` are correct;
 - no Worker with that name has appeared since preflight;
-- `wrangler.jsonc` still defines one `GAME_ROOM` binding, `GameRoom`, `primary-room-v1` in source routing, and the accepted `v1` `new_sqlite_classes` migration;
+- `wrangler.jsonc` preserves `GAME_ROOM`, `GameRoom`, `primary-room-v1` and migration `v1` and adds `PUBLIC_LOBBY` with `PublicLobby` in migration `v2`;
 - `.production-secrets.json` is ignored, valid JSON, and contains exactly the three required keys;
 - `ADMIN_PASSPHRASE` is absent from that file;
 - the owner understands that there is no undeployed preview, gradual first deployment, or previous version to roll back to.

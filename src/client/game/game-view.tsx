@@ -143,6 +143,11 @@ export function GameInterface({
   ] = useState(0);
   const transportSafe =
     connectionState === "CONNECTED" && synchronizationState === "SYNCHRONIZED";
+  // The next synchronized snapshot supersedes requests from the lost connection.
+  if (!transportSafe && pendingAction !== null) {
+    setPendingAction(null);
+    setConfirmEndGame(false);
+  }
   const reducedMotion = useReducedMotion(reducedMotionOverride);
   const technicalOutcome =
     match?.outcome?.type === "TECHNICAL_DRAW" ||

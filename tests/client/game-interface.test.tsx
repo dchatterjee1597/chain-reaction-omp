@@ -224,6 +224,28 @@ describe("authoritative board rendering", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("allows a lost move to be retried after resynchronizing the same turn", () => {
+    const snapshot = createGameSnapshot();
+    const view = renderGame(snapshot);
+    fireEvent.click(cell(0, 0));
+    expect(cell(0, 1).disabled).toBe(true);
+    view.rerender(
+      <GameInterface
+        snapshot={snapshot}
+        {...view.controller}
+        connectionState="RECONNECTING"
+        synchronizationState="AWAITING_SNAPSHOT"
+      />,
+    );
+    view.rerender(
+      <GameInterface
+        snapshot={createGameSnapshot({ roomRevision: 23 })}
+        {...view.controller}
+      />,
+    );
+    expect(cell(0, 1).disabled).toBe(false);
+  });
+
   it("discards stale pending interaction state when the match ID changes", async () => {
     const view = renderGame(createGameSnapshot(), {
       sendAction: () => true,

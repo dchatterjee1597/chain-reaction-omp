@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Privacy · Chain Reaction OMP</title>
+    <style>
+      body {
+        max-width: 42rem;
+        margin: 3rem auto;
+        padding: 0 1rem;
+        background: #090d1b;
+        color: #f4f6ff;
+        font: 1.07rem/1.6 system-ui;
+      }
+      a {
+        color: #a9c1ff;
+      }
+      h2 {
+        margin-top: 2rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <a href="/">Game home</a>
+      <h1>Privacy in Chain Reaction OMP</h1>
+      <p>
+        Updated 17 December 2026. This notice describes the game as distributed.
+        Each host operates its own instance and controls its records.
+      </p>
+      <h2>Single player</h2>
+      <p>
+        Your tab saves moves in session storage to restore play on refresh. Home
+        clears the save and Restart replaces it. The game sends no solo moves to
+        the server. Loading the site still makes network requests.
+      </p>
+      <h2>Public rooms</h2>
+      <p>
+        Choose a nickname you are comfortable sharing. Anyone can see room codes
+        and the first player's name, join an open room or spectate a live game.
+        Room members can see the roster, connection status, board and results.
+        Names are temporary and do not verify identity.
+      </p>
+      <p>
+        We use a secure, HttpOnly cookie lasting one day from the latest
+        connection setup to reconnect you. The server stores its hash with your
+        seat, nickname, activity deadlines and room state. A hash of your
+        network address groups connections for capacity limits. These
+        identifiers are separate from the names shown to players.
+      </p>
+      <p>
+        Leave room removes your seat. A disconnect reserves it for up to 90
+        seconds after detection. Waiting and finished seats expire after 20
+        minutes of inactivity. Active games have five-minute turns. Names and
+        results can remain in the round until players return to the lobby or the
+        room closes. Cleanup depends on server timers.
+      </p>
+      <h2>Private games</h2>
+      <p>
+        Private invitations, guest access and administration use separate secure
+        HttpOnly cookies lasting up to 15 minutes, 30 days and 12 hours
+        respectively. The server uses credential verifiers, names, approval
+        decisions, connection status, game state and network-derived rate
+        limits. The administrator sees requests and can remove participants.
+        Room members see the roster and shared game. Keep invitation links
+        private. Older links can appear in request logs.
+      </p>
+      <p>
+        Pending requests and denied status normally expire after ten minutes.
+        Cookie expiry does not guarantee immediate deletion. The game keeps
+        bounded records of revoked sessions, actions and technical failures for
+        retries, abuse prevention and troubleshooting. Some records can remain
+        until displaced by newer entries.
+      </p>
+      <h2>Hosting and your choices</h2>
+      <p>
+        Cloudflare processes requests including IP addresses and browser
+        information to serve the game. Hosting logs and backups have separate
+        retention settings. The game includes no advertising or third-party
+        analytics scripts.
+      </p>
+      <p>
+        Clear site data to remove browser credentials and local saves. This can
+        prevent reconnection and does not erase server records. Contact the
+        operator who provided this site privately for access or deletion
+        questions. Include the room code, nickname and approximate time. Never
+        send cookies, invitation links or passwords.
+      </p>
+      <a href="/notices.txt">Software licenses</a>
+    </main>
+  </body>
+</html>

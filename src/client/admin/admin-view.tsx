@@ -225,7 +225,10 @@ export function AdminDashboard({
       )}
 
       <LobbyView
-        key={session.lobby.roomRevision}
+        key={JSON.stringify([
+          session.participant.id,
+          session.participant.username,
+        ])}
         snapshot={session.lobby}
         administratorView
         onRefresh={onRefresh}

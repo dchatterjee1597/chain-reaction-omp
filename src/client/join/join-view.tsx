@@ -80,7 +80,10 @@ export function JoinView({
         wide
       >
         <LobbyView
-          key={session.lobby.roomRevision}
+          key={JSON.stringify([
+            session.participant.id,
+            session.participant.username,
+          ])}
           snapshot={session.lobby}
           administratorView={false}
           onRefresh={onRefresh}

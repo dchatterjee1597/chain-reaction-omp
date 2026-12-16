@@ -39,6 +39,7 @@ function createEnvironment(overrides: Partial<Env> = {}): TestEnvironment {
   } as unknown as Fetcher;
   return {
     ASSETS: assets,
+    PUBLIC_LOBBY: env.PUBLIC_LOBBY,
     GAME_ROOM: namespace,
     ADMIN_PASSWORD_HASH: passwordHash,
     SESSION_SIGNING_KEY: SIGNING_KEY,
@@ -304,7 +305,7 @@ describe("Milestone 3 Worker authentication and admission", () => {
     expect(cookiePair(distinct)).not.toBe(firstCookie);
   });
 
-  it("does not count a failed administrator-login action twice", async () => {
+  it("counts each failed credential check even with a repeated action ID", async () => {
     const testEnv = createEnvironment();
     const body = { clientActionId: crypto.randomUUID(), passphrase: "wrong" };
     expect((await post(testEnv, "/api/admin/login", body)).status).toBe(401);
@@ -327,7 +328,7 @@ describe("Milestone 3 Worker authentication and admission", () => {
         ) as { participants: readonly unknown[]; roomRevision: number },
       }),
     );
-    expect(persisted.attempts).toBe(1);
+    expect(persisted.attempts).toBe(2);
     expect(persisted.room.participants).toHaveLength(0);
     expect(persisted.room.roomRevision).toBe(0);
   });
@@ -609,6 +610,47 @@ describe("Milestone 3 Worker authentication and admission", () => {
     expect((await submitPending(fullEnv, fullInvite)).response.status).toBe(
       409,
     );
+  });
+
+  it("rejects a rename reserved by a pending admission and survives reload", async () => {
+    const testEnv = createEnvironment();
+    const admin = await loginAdmin(testEnv);
+    await connectAdmin(testEnv, admin.participantId);
+    await submitPending(testEnv, await exchangeInvite(testEnv), "Alice");
+    const response = await post(
+      testEnv,
+      "/api/participants/me/username",
+      {
+        clientActionId: crypto.randomUUID(),
+        username: "ALICE",
+      },
+      admin.cookie,
+    );
+    expect(response.status).toBe(409);
+    const stub = env.GAME_ROOM.getByName(testEnv.roomName);
+    await evictDurableObject(stub);
+    expect(await stub.getAuthoritativeState()).toMatchObject({
+      status: "AVAILABLE",
+      aggregate: {
+        room: { pendingAdmissions: [{ proposedUsername: "Alice" }] },
+      },
+    });
+  });
+
+  it("rejects admission recovery from a separate invitation session", async () => {
+    const testEnv = createEnvironment();
+    const lost = await createLostAdmission(testEnv, "Alice");
+    const response = await post(
+      testEnv,
+      "/api/admissions",
+      {
+        clientActionId: lost.actionId,
+        username: "Alice",
+      },
+      await exchangeInvite(testEnv),
+    );
+    expect(response.status).toBe(409);
+    expect(response.headers.get("Set-Cookie")).toBeNull();
   });
 
   it("restores one pending request for repeated requests and shared tabs", async () => {

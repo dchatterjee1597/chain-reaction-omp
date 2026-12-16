@@ -141,7 +141,7 @@ type ClientMessage<Type extends string, Payload> = Readonly<{
 type StateChangingPayload = Readonly<{ clientActionId: string }>;
 
 export type ClientAction =
-  | ClientMessage<"REQUEST_FULL_SNAPSHOT", Readonly<Record<never, never>>>
+  | ClientMessage<"REQUEST_FULL_SNAPSHOT", Readonly<Record<string, never>>>
   | ClientMessage<
       "SET_USERNAME",
       StateChangingPayload & Readonly<{ username: string }>
@@ -233,7 +233,7 @@ export type ServerEvent =
       Readonly<{ participantId: string; connected: boolean }>
     >
   | ServerEventBase<"ADMIN_HOLD_STARTED", Readonly<{ expiresAt: number }>>
-  | ServerEventBase<"ADMIN_HOLD_ENDED", Readonly<Record<never, never>>>
+  | ServerEventBase<"ADMIN_HOLD_ENDED", Readonly<Record<string, never>>>
   | ServerEventBase<"MATCH_FINISHED", Readonly<{ outcome: PublicMatchOutcome }>>
   | ServerEventBase<"ROOM_RESET", Readonly<{ previousMatchId: string | null }>>
   | ServerEventBase<

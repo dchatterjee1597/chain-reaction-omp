@@ -54,7 +54,7 @@ export function SectionCard({
 export function AppFooter() {
   return (
     <footer className="app-footer">
-      <a href="/">Private game home</a>
+      <a href="/">Game home</a>
     </footer>
   );
 }

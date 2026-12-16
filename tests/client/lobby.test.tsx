@@ -62,6 +62,21 @@ afterEach(() => {
 });
 
 describe("administrator admissions and roster controls", () => {
+  it("keeps an unsaved name when another participant changes the lobby", () => {
+    const dashboard = (roomRevision: number) => (
+      <AdminDashboard
+        session={createAdminSession(createLobby({ roomRevision }))}
+        onRefresh={vi.fn()}
+      />
+    );
+    const view = render(dashboard(9));
+    fireEvent.change(screen.getByLabelText("Username"), {
+      target: { value: "Draft" },
+    });
+    view.rerender(dashboard(10));
+    expect(screen.getByDisplayValue("Draft")).toBeTruthy();
+  });
+
   it("shows pending requests with Accept and Deny controls", () => {
     render(
       <AdminDashboard session={createAdminSession()} onRefresh={vi.fn()} />,

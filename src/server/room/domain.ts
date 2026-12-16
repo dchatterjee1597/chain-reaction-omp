@@ -862,6 +862,9 @@ function editParticipantUsername(
       (candidate) =>
         candidate.id !== participant.id &&
         candidate.usernameKey === command.usernameKey,
+    ) ||
+    room.pendingAdmissions.some(
+      (request) => request.usernameKey === command.usernameKey,
     )
   ) {
     return rejected(aggregate, "DUPLICATE_USERNAME");

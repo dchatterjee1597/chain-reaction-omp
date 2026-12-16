@@ -298,8 +298,7 @@ export function parseSessionSummary(value: unknown): SessionSummary | null {
       participant !== null &&
       phase !== null &&
       isRevision(value.roomRevision) &&
-      lobby !== null &&
-      phase === lobby.phase &&
+      phase === lobby?.phase &&
       value.roomRevision === lobby.roomRevision &&
       participant.id === lobby.currentParticipantId
       ? {

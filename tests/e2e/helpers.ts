@@ -42,7 +42,7 @@ export async function expectConnected(page: Page): Promise<void> {
 }
 
 export async function openInvitation(page: Page): Promise<void> {
-  await page.goto(`/join/${TEST_ONLY_SECRETS.invitationToken}`);
+  await page.goto(`/join#invite=${TEST_ONLY_SECRETS.invitationToken}`);
   await expect(page).toHaveURL(`${BASE_URL}/join`);
 }
 

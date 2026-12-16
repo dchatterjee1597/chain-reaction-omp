@@ -44,7 +44,22 @@ export function useCascadePresentation({
   authoritativeBoard: ProtocolBoard;
   matchId: string;
   roomRevision: number;
-  input: MovePresentationInput | null;
+  input:
+    | (Pick<
+        MovePresentationInput,
+        "startingBoard" | "matchId" | "roomRevision" | "localSequence"
+      > & {
+        event: {
+          matchId: string | null;
+          roomRevision: number;
+          payload: {
+            moveId: string;
+            waves: readonly ProtocolCascadeWave[];
+            match: { matchId: string; board: ProtocolBoard };
+          };
+        };
+      })
+    | null;
   healthy: boolean;
   reducedMotion: boolean;
   cancellationGeneration: number;
@@ -70,6 +85,7 @@ export function useCascadePresentation({
   const reducedRef = useRef(reducedMotion);
 
   useEffect(() => {
+    mountedRef.current = true;
     reducedRef.current = reducedMotion;
   }, [reducedMotion]);
 

@@ -16,6 +16,7 @@ import { UiPreviewPage } from "./views/ui-preview";
 export function App() {
   const route = resolveAppRoute(window.location.pathname, import.meta.env.DEV);
 
+  if (route === "landing") return <LandingPage />;
   return (
     <>
       <div className="desktop-notice" role="status">
@@ -23,7 +24,6 @@ export function App() {
         <p>This version needs a browser window at least 900 pixels wide.</p>
       </div>
       <div className="application-root">
-        {route === "landing" ? <LandingPage /> : null}
         {route === "admin" ? <AdminRoute /> : null}
         {route === "join" ? (
           window.location.search === "?state=unavailable" ? (

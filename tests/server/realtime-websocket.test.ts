@@ -58,6 +58,7 @@ function createEnvironment(): TestEnvironment {
     ASSETS: {
       fetch: () => Promise.resolve(new Response("<!doctype html>")),
     } as unknown as Fetcher,
+    PUBLIC_LOBBY: env.PUBLIC_LOBBY,
     GAME_ROOM: {
       getByName: () => env.GAME_ROOM.getByName(roomName),
     } as unknown as Env["GAME_ROOM"],
@@ -464,6 +465,14 @@ describe("WebSocket upgrade authentication and snapshots", () => {
     );
     expect(logout.status).toBe(200);
     expect((await upgrade(testEnv, admin.cookie)).status).toBe(401);
+    const invitation = await exchangeInvitation(testEnv);
+    const client = await connect(
+      testEnv,
+      combineCookies(admin.cookie, invitation),
+    );
+    expect(await client.next("FULL_SNAPSHOT")).toMatchObject({
+      payload: { snapshot: { category: "INVITATION_ACCESS" } },
+    });
   });
 
   it("rejects an expired durable session even while its signed cookie is intact", async () => {
@@ -852,7 +861,16 @@ describe("authoritative realtime mutation broadcasting", () => {
         ),
       ).toBe(false);
     }
-    expect((await upgrade(testEnv, prepared.guestCookie)).status).toBe(401);
+    const revokedCookie = prepared.guestCookie
+      .split("; ")
+      .find((cookie) => cookie.startsWith("__Host-chain-guest="));
+    if (!revokedCookie) throw new Error("Expected the guest cookie");
+    expect((await upgrade(testEnv, revokedCookie)).status).toBe(401);
+    const visitor = await connect(testEnv, prepared.guestCookie);
+    expect(await visitor.next("FULL_SNAPSHOT")).toMatchObject({
+      matchId: null,
+      payload: { snapshot: { category: "INVITATION_ACCESS" } },
+    });
   });
 
   it("resets lobby Ready on final guest loss and cancels retention on reconnect", async () => {
@@ -945,6 +963,11 @@ describe("authoritative realtime mutation broadcasting", () => {
     if (started.type !== "GAME_STARTED") {
       throw new Error("Expected a running match.");
     }
+    const visitor = await connect(testEnv, await exchangeInvitation(testEnv));
+    expect(await visitor.next("FULL_SNAPSHOT")).toMatchObject({
+      matchId: null,
+      payload: { snapshot: { category: "INVITATION_ACCESS" } },
+    });
     const matchId = started.payload.match.matchId;
     await nextAuthenticatedSnapshot(
       guestSocket,

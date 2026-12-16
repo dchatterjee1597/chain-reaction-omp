@@ -38,7 +38,7 @@ recovered without storing the raw cookie:
 - administrator login:
   `chain-reaction:v1:admin-login-session:<clientActionId>`;
 - admission submission:
-  `chain-reaction:v1:admission-session:<clientActionId>`.
+  `chain-reaction:v2:admission-session:<invitationVerifier>:<clientActionId>`.
 
 These distinct contexts prevent a client action ID from producing the same
 secret across credential classes. The action ID itself is never used as a
@@ -56,7 +56,7 @@ Administrator, guest, and invitation cookies use `__Host-` names, `Secure`,
 ## Persisted rate limits
 
 - Administrator login: five failed attempts per privacy key in 15 minutes;
-  the next failure blocks attempts for 15 minutes.
+  the fifth failure starts a 15-minute block. Each failed verification counts, including retries.
 - Admission submission: six attempts per privacy key in 10 minutes; the next
   attempt blocks submissions for 10 minutes.
 - Denial resubmission: one minute for the denied browser credential. A generic

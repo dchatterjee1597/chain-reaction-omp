@@ -544,6 +544,28 @@ describe("GameRoom SQLite persistence", () => {
     );
   });
 
+  it("rechecks the schema after a compatible Worker resumes", async () => {
+    const stub = env.GAME_ROOM.getByName("schema-recovery");
+    const before = await availableAggregate(stub);
+    await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO _sql_schema_migrations (version, applied_at) VALUES (999, 1)",
+      );
+    });
+    await evictDurableObject(stub);
+    expect(await stub.getAuthoritativeState()).toMatchObject({
+      status: "TECHNICAL_UNAVAILABLE",
+      code: "SCHEMA_VERSION_UNSUPPORTED",
+    });
+    await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec(
+        "DELETE FROM _sql_schema_migrations WHERE version = 999",
+      );
+    });
+    await evictDurableObject(stub);
+    expect(await availableAggregate(stub)).toEqual(before);
+  });
+
   it("quarantines corrupted persisted state and prevents mutations", async () => {
     const stub = env.GAME_ROOM.getByName("m2-corrupted-state");
     await availableAggregate(stub);

@@ -12,7 +12,7 @@ const CREDENTIAL_VERSION = "v1";
 const CREDENTIAL_ENTROPY_BYTES = 32;
 const SIGNING_KEY_MINIMUM_BYTES = 32;
 const ADMIN_LOGIN_SESSION_CONTEXT = "chain-reaction:v1:admin-login-session";
-const ADMISSION_SESSION_CONTEXT = "chain-reaction:v1:admission-session";
+const ADMISSION_SESSION_CONTEXT = "chain-reaction:v2:admission-session";
 
 async function importSigningKey(encodedKey: string): Promise<CryptoKey | null> {
   const keyBytes = decodeBase64Url(encodedKey);
@@ -93,11 +93,12 @@ export function createAdministratorLoginCredential(
 
 export function createAdmissionCredential(
   clientActionId: string,
+  invitationVerifier: string | null,
   encodedSigningKey: string,
 ): Promise<Readonly<{ credential: string; verifier: string }> | null> {
   return createRecoverableCredential(
     "GUEST",
-    ADMISSION_SESSION_CONTEXT,
+    `${ADMISSION_SESSION_CONTEXT}:${invitationVerifier ?? "absent"}`,
     clientActionId,
     encodedSigningKey,
   );

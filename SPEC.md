@@ -9,6 +9,10 @@
 
 ---
 
+## Public and solo extension
+
+The current landing page offers public rooms and local single player as described in [Start playing](README.md#start-playing). These modes supersede the original private-only landing, desktop restriction and single-room assumption for public visitors. The version-one administrator, invitation, host hold, approval and private WebSocket requirements below continue to apply to the private room. Public games use the same board and move resolver, independent room membership, all-ready starts and forfeits. Solo uses the same engine locally. No production migration is implied by this change.
+
 ## 1. Authority and change control
 
 This document is the authoritative product and technical contract for version one of Chain Reaction OMP.
@@ -415,12 +419,12 @@ Every administrator WebSocket action MUST be authorized server-side. Hiding cont
 Friends receive a URL resembling:
 
 ```text
-https://<worker-name>.<account-subdomain>.workers.dev/join/<long-random-token>
+https://<worker-name>.<account-subdomain>.workers.dev/join#invite=<long-random-token>
 ```
 
 Possession of the token allows access to the guest admission flow, not automatic room entry.
 
-The token route SHOULD:
+The client clears the fragment before exchanging the token via same-origin `POST /api/invitations/exchange`. The legacy path route remains available for existing links and SHOULD:
 
 1. Validate the token server-side.
 2. Set a short-lived, secure invitation-access cookie or equivalent server-verified state.

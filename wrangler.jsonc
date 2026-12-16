@@ -12,6 +12,7 @@
   },
   "durable_objects": {
     "bindings": [
+      { "name": "PUBLIC_LOBBY", "class_name": "PublicLobby" },
       {
         "name": "GAME_ROOM",
         "class_name": "GameRoom",
@@ -24,11 +25,16 @@
       "tag": "v1",
       "new_sqlite_classes": ["GameRoom"],
     },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["PublicLobby"],
+    },
   ],
   "secrets": {
     "required": ["ADMIN_PASSWORD_HASH", "SESSION_SIGNING_KEY", "INVITE_TOKEN"],
   },
   "observability": {
     "enabled": true,
+    "logs": { "invocation_logs": false },
   },
 }

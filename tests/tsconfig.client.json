@@ -5,6 +5,7 @@
     "types": ["vite/client", "vitest/globals", "node"]
   },
   "include": [
+    "../src/engine/**/*.ts",
     "./client/**/*.ts",
     "./client/**/*.tsx",
     "../src/client/**/*.ts",

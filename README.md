@@ -1,6 +1,24 @@
 # Chain Reaction OMP
 
-Private, desktop-browser Chain Reaction multiplayer application for Cloudflare Workers. `SPEC.md` is the authoritative product contract; `TASKS.md` tracks implementation progress.
+Play Chain Reaction against Ion in your browser, or create, join and spectate public matches. Public play needs no invitation, account or administrator.
+
+[MIT license](LICENSE) · [Third-party notices](public/notices.txt) · [Privacy](public/privacy.html) · [Contributing](CONTRIBUTING.md)
+
+## Start playing
+
+Use Node.js 24 and run `npm ci` followed by `npm run dev`. Open the local URL printed by Vite. Use separate browser profiles for two players. Public rooms and solo work without private game secrets. Use localhost or HTTPS for the secure multiplayer cookie.
+
+- **Single player** starts immediately at `/#solo`. You move first. Ion evaluates legal cells and simulates bursts to find captures. Refresh restores the moves in the same tab when session storage is available. Restart resets the board and Home clears the save. Solo sends no moves to the server.
+- **Public rooms** at `/#rooms` lists open rooms by code and first player. Pick a public nickname or leave it blank. Choose Create room, Join or Spectate. Share the code so friends can find the listing. Anyone can enter. Each room allows two to eight players and up to eight spectators. All players must ready up. Players move in seating order. The creator has no special privileges.
+- **Continuity** gives you five minutes per turn. Reopen Public rooms in the same browser within 90 seconds of a detected disconnect to reclaim your seat. The earlier deadline applies. Leaving, timing out or missing the reconnect window forfeits the round and clears your orbs. The last remaining player wins. Any player can return the group to the waiting room after the result. Waiting and finished seats expire after 20 minutes of inactivity. A room closes when its last player leaves.
+- **Guest data** includes a one-day HttpOnly session cookie. The server stores its hash, your temporary public name, presence, room and game state. A second multiplayer tab takes control. Leaving removes the seat, though names in a round remain until that round is cleared. A hash of the connecting IP limits simultaneous sockets. Choose a nickname you are comfortable displaying publicly.
+- **Private play** retains the original desktop administrator and invitation routes, with separate credentials and host rules. The remaining milestone notes below describe this private mode unless specified.
+
+The public lobby uses a separate SQLite Durable Object (`PUBLIC_LOBBY`, migration `v2`) and same-origin `POST /api/public` plus WebSocket upgrades on the same path. The initial limits are 12 rooms, 64 seated guests including reservations and spectators, admission thresholds of 96 socket connections overall and 16 per network address. Returning seat holders can reconnect above those socket thresholds. These are configuration choices pending load testing. Production deployment still includes the private routes and their three required secrets.
+
+## Browser checks
+
+Run `npm run test:matrix` for desktop Chromium, Firefox and WebKit plus Chromium and WebKit phone emulation. The matrix uses Wrangler’s local HTTPS server so WebKit can send secure cookies and the Worker sees the correct WebSocket origin. The matrix exercises keyboard or touch input, resizing, solo play, room creation, joining, reconnect and leaving. The longer Chromium acceptance suite also covers the real timeout windows. Physical iOS and Android devices still need manual checks.
 
 ## Project commands
 
@@ -8,8 +26,9 @@ Private, desktop-browser Chain Reaction multiplayer application for Cloudflare W
 npm run dev          Local Vite + Workers development
 npm test             Run Worker/domain and client component suites once
 npm run test:watch   Run tests in watch mode
-npm run install:e2e-browser  Install the pinned Playwright Chromium browser
-npm run test:e2e             Run serial production-build browser acceptance
+npm run install:e2e-browser  Install Chromium, Firefox and WebKit
+npm run test:e2e             Run Chromium acceptance tests
+npm run test:matrix          Run cross-browser and phone tests over HTTPS
 npm run test:e2e:headed      Run the same browser acceptance with visible Chromium
 npm run typecheck    Check generated bindings and strict TypeScript projects
 npm run lint         Run ESLint
@@ -27,9 +46,11 @@ See [`docs/RELEASE_ACCEPTANCE.md`](docs/RELEASE_ACCEPTANCE.md) for the Scenario 
 
 Copy `.dev.vars.example` to `.dev.vars` only for an explicitly approved local production-like test and replace every placeholder. Include only `ADMIN_PASSWORD_HASH`, `SESSION_SIGNING_KEY`, and `INVITE_TOKEN`; never include the owner-held `ADMIN_PASSPHRASE`. `.dev.vars`, `.env*`, Wrangler state, credentials, and diagnostic exports are ignored. Never commit real secrets.
 
+Share new links in the form `/join#invite=<token>`. The client clears the fragment and exchanges the token in a same-origin POST body before loading the session. Legacy path links still work and may appear in access logs. Replace saved path links when moving to this release. Existing approved cookies remain valid. Lost admission responses from a previous release require a fresh request if the browser never received its cookie.
+
 ## Milestone 5 realtime architecture
 
-`GET /api/ws` is the only WebSocket route. The Worker requires a same-origin browser upgrade, verifies the existing HttpOnly signed cookies, and forwards only resolved internal verifiers on a newly constructed Durable Object request. Client identity headers and query parameters are ignored. The Durable Object resolves the verifier against its durable session row before it accepts the socket.
+`GET /api/ws` is the private WebSocket route. The Worker requires a same-origin browser upgrade, verifies the existing HttpOnly signed cookies, and forwards only resolved internal verifiers on a newly constructed Durable Object request. Client identity headers and query parameters are ignored. The Durable Object resolves the verifier against its durable session row before it accepts the socket.
 
 The Durable Object uses the WebSocket Hibernation API (`acceptWebSocket`, event handler methods, tags, and serialized attachments). Its version-one attachment contains only:
 
@@ -91,9 +112,9 @@ The development-only `/__ui-preview` route includes fictional, socket-free admin
 
 ## Milestone 9A release hardening
 
-The serial Playwright release suite builds the production application and runs it through the Cloudflare-compatible Vite preview with a real local Worker, Durable Object, cookies, WebSockets, and isolated Chromium contexts. The runner creates a unique ignored persistence directory for each invocation and removes it afterward. It uses deterministic test-only environment values, never reads `.dev.vars`, and provides no production test backdoor. Browser console warnings/page errors, serious or critical axe findings, horizontal overflow, and acceptance failures fail the run; retries are disabled.
+The serial Playwright release suite builds the production application and runs it through the Cloudflare-compatible Vite preview with a real local Worker, Durable Object, cookies, WebSockets, and isolated Chromium contexts. The runner creates a unique ignored persistence directory for each invocation and removes it afterward. It uses deterministic test-only environment values, excludes the Cloudflare preview copy of `.dev.vars` from build output, and provides no production test backdoor. Browser console warnings/page errors, serious or critical axe findings, horizontal overflow, and acceptance failures fail the run; retries are disabled.
 
-The suite covers production routes and headers, invitation privacy, administrator authentication, denied and approved admissions, lobby/start behavior, a real match/cascade/victory, reconnection and duplicate-tab paths, late spectators, reduced motion, End Game during a cascade, and the unshortened three-minute administrator timeout. Direct `/join` and exact `/join?state=unavailable` serve only the generic static shell; unexpected query parameters retain a generic 404. The release-bundle verifier invokes only Wrangler's local `deploy --dry-run --outdir` path and scans the output for credential leakage before cleaning it up.
+The suite covers production routes and headers, invitation privacy, administrator authentication, denied and approved admissions, lobby/start behavior, a real match/cascade/victory, reconnection and duplicate-tab paths, late spectators, reduced motion, End Game during a cascade, and the unshortened three-minute administrator timeout. Direct `/join` and exact `/join?state=unavailable` serve only the generic static shell; unexpected query parameters retain a generic 404. The release-bundle verifier invokes only Wrangler's local `deploy --dry-run --outdir` path and checks both its output and the full `dist` tree for test credentials and local environment files. Supply local preview secrets through the process environment or use `npm run dev` with `.dev.vars`.
 
 Stage 9A is committed as `abc4fbf — Implement end-to-end release hardening`. Its release commands remain local-only and create no production credential, remote secret, Worker version, traffic change, or Cloudflare production state. The later controlled Stage 9C2 deployment is recorded below.
 
@@ -117,7 +138,7 @@ This is a local development procedure, not Stage 9C1 and not a substitute for th
 2. Copy `.dev.vars.example` to the ignored `.dev.vars` file and replace its three placeholders with only the generated `ADMIN_PASSWORD_HASH`, `SESSION_SIGNING_KEY`, and `INVITE_TOKEN` values. Never put `ADMIN_PASSPHRASE` in `.dev.vars`.
 3. Run `npm run dev` and use the local origin printed by Vite.
 4. In a normal browser profile, open `/admin`, sign in with the locally generated administrator passphrase, and confirm the realtime status becomes `Connected`.
-5. In another browser profile or private window, open `/join/<locally generated INVITE_TOKEN>`. Do not add a real invitation URL to tracked documentation.
+5. In another browser profile or private window, open `/join#invite=<locally generated INVITE_TOKEN>`. Do not add a real invitation URL to tracked documentation.
 6. Verify host presence changes immediately, submit an admission request, accept or deny it, and confirm both profiles update without the old five-second delay.
 7. For an accepted guest, verify roster membership, username, Playing/Spectating role, Ready state, and Start Game update in realtime. After Start Game, confirm the first authoritative full snapshot replaces the synchronization placeholder with the fixed board and sidebar.
 8. Close and reopen the guest tab to verify disconnected status, Ready reset, identity restoration, and retention cancellation. Open a second tab with the same approved session to verify the exact duplicate-tab message. Close the administrator tab during a running match, then reopen it to verify hold and restoration behavior.

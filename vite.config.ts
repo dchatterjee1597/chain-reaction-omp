@@ -12,5 +12,16 @@ export default defineConfig({
         ? {}
         : { persistState: { path: e2ePersistencePath } },
     ),
+    {
+      name: "exclude-preview-secrets",
+      enforce: "post",
+      generateBundle: {
+        order: "post",
+        handler(_, bundle) {
+          // Cloudflare emits local credentials for preview alongside the Worker.
+          delete bundle[".dev.vars"];
+        },
+      },
+    },
   ],
 });

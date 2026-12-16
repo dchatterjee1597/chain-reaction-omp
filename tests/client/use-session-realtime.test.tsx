@@ -387,12 +387,22 @@ describe("synchronized session store", () => {
         },
       });
     });
+    vi.mocked(getSession).mockResolvedValue({
+      category: "INVITATION_ACCESS",
+      expiresAt: Date.now() + 120_000,
+      hostAvailable: true,
+      roomFull: false,
+    });
     expect(result.current.session).toEqual({
       category: "DENIED_ADMISSION",
       retryAfterSeconds: 60,
     });
     expect(result.current.connectionState).toBeNull();
     expect(socket?.readyState).toBe(3);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(65_000);
+    });
+    expect(result.current.session?.category).toBe("INVITATION_ACCESS");
     unmount();
   });
 

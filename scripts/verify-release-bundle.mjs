@@ -63,10 +63,11 @@ const forbiddenValues = Object.values(TEST_ONLY_SECRETS);
 
 try {
   await runDryBundle();
-  const files = await filesUnder(outputPath);
-  if (files.length === 0) {
+  const dryRun = await filesUnder(outputPath);
+  if (dryRun.length === 0) {
     throw new Error("Wrangler dry run produced no inspectable bundle files.");
   }
+  const files = [...dryRun, ...(await filesUnder(resolve("dist")))];
   let totalBytes = 0;
   for (const file of files) {
     const details = await stat(file);
@@ -77,14 +78,15 @@ try {
         `Test-only credential material entered ${basename(file)}.`,
       );
     }
-    if (file.includes(".dev.vars")) {
-      throw new Error("A local secret file entered the dry-run bundle.");
+    if (/^\.(?:dev\.vars|env)(?:\.|$)/u.test(basename(file))) {
+      throw new Error(
+        "A local secret file entered the build or dry-run bundle.",
+      );
     }
   }
   process.stdout.write(
-    `Inspected ${String(files.length)} dry-run bundle files (${String(totalBytes)} bytes); no test-only credential material found.\n`,
+    `Inspected ${String(files.length)} build and dry-run files (${String(totalBytes)} bytes). No test-only credential material found.\n`,
   );
 } finally {
   await rm(outputPath, { recursive: true, force: true });
-  await rm(parent, { recursive: true, force: true });
 }

@@ -120,7 +120,7 @@ describe("Milestone 3 security primitives", () => {
     const [admin, adminReplay, admission, anotherAdmin] = await Promise.all([
       createAdministratorLoginCredential(actionId, SIGNING_KEY),
       createAdministratorLoginCredential(actionId, SIGNING_KEY),
-      createAdmissionCredential(actionId, SIGNING_KEY),
+      createAdmissionCredential(actionId, "invite-session", SIGNING_KEY),
       createAdministratorLoginCredential(repeatedActionId, SIGNING_KEY),
     ]);
 

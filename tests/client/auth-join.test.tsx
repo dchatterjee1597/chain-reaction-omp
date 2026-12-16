@@ -70,7 +70,7 @@ afterEach(() => {
 });
 
 describe("landing and administrator views", () => {
-  it("renders the private landing and themed not-found views", () => {
+  it("renders the public landing and themed not-found views", () => {
     const landing = render(<LandingPage />);
     expect(
       screen.getByRole("heading", { name: "Chain Reaction" }),
@@ -78,6 +78,14 @@ describe("landing and administrator views", () => {
     expect(
       screen.getByRole("link", { name: "Administrator entry" }),
     ).toHaveProperty("pathname", "/admin");
+    expect(screen.getByRole("link", { name: "Public rooms" })).toHaveProperty(
+      "hash",
+      "#rooms",
+    );
+    expect(screen.getByRole("link", { name: "Single player" })).toHaveProperty(
+      "hash",
+      "#solo",
+    );
     landing.unmount();
 
     render(<NotFoundPage />);

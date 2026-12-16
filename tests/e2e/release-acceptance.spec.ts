@@ -151,6 +151,8 @@ test.describe.serial("Stage 9A release acceptance", () => {
     await expect(invalidPage.getByText("Playing", { exact: true })).toHaveCount(
       0,
     );
+    await invalidPage.goto("/join#invite=invalid");
+    await expect(invalidPage).toHaveURL(BASE_URL + "/join?state=unavailable");
     await invalidContext.close();
 
     const previewContext = await browser.newContext();

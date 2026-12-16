@@ -222,33 +222,26 @@ export class RoomSqlRepository {
   ) {}
 
   load(): RepositoryLoadResult {
-    let health: HealthRow;
-    try {
-      const rows = this.storage.sql
-        .exec<HealthRow>(
-          `SELECT status, code, diagnostic_id, room_revision
+    const rows = this.storage.sql
+      .exec<HealthRow>(
+        `SELECT status, code, diagnostic_id, room_revision
            FROM room_health
            WHERE singleton = 1`,
-        )
-        .toArray();
-      const row = rows[0];
-      if (
-        rows.length !== 1 ||
-        row === undefined ||
-        typeof row.status !== "string" ||
-        !(row.code === null || typeof row.code === "string") ||
-        !(
-          row.diagnostic_id === null || typeof row.diagnostic_id === "string"
-        ) ||
-        !Number.isSafeInteger(row.room_revision) ||
-        row.room_revision < 0
-      ) {
-        return this.quarantine("PERSISTED_STATE_INVALID", 0);
-      }
-      health = row;
-    } catch {
+      )
+      .toArray();
+    const row = rows[0];
+    if (
+      rows.length !== 1 ||
+      row === undefined ||
+      typeof row.status !== "string" ||
+      !(row.code === null || typeof row.code === "string") ||
+      !(row.diagnostic_id === null || typeof row.diagnostic_id === "string") ||
+      !Number.isSafeInteger(row.room_revision) ||
+      row.room_revision < 0
+    ) {
       return this.quarantine("PERSISTED_STATE_INVALID", 0);
     }
+    const health = row;
     if (health.status !== "HEALTHY") {
       const code =
         health.code === "PERSISTED_ACTION_RESULT_INVALID" ||
@@ -271,9 +264,11 @@ export class RoomSqlRepository {
     }
 
     try {
-      const stateRow = this.storage.sql
+      const [stateRow] = this.storage.sql
         .exec<StateRow>("SELECT state_json FROM room_state WHERE singleton = 1")
-        .one();
+        .toArray();
+      if (!stateRow)
+        return this.quarantine("PERSISTED_STATE_INVALID", health.room_revision);
       const room = parseRoomState(parseJson(stateRow.state_json));
       if (room === null) {
         return this.quarantine("PERSISTED_STATE_INVALID", 0);
@@ -322,7 +317,8 @@ export class RoomSqlRepository {
         status: "AVAILABLE",
         aggregate: { room, deadlines, exceptionalDiagnostics },
       };
-    } catch {
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
       return this.quarantine("PERSISTED_STATE_INVALID", health.room_revision);
     }
   }

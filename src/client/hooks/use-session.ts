@@ -120,6 +120,17 @@ export function useSession(): SessionState {
   const presentationSequenceRef = useRef(0);
 
   useEffect(() => {
+    if (session?.category !== "DENIED_ADMISSION") return;
+    const timer = setTimeout(
+      () => pollerRef.current?.refresh(),
+      session.retryAfterSeconds * 1_000,
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [session]);
+
+  useEffect(() => {
     const poller = createSessionPoller({
       load: getSession,
       onSession(nextSession) {
@@ -212,8 +223,7 @@ export function useSession(): SessionState {
                     ? prior.match
                     : null;
                 if (
-                  priorMatch !== null &&
-                  priorMatch.matchId === event.matchId &&
+                  priorMatch?.matchId === event.matchId &&
                   priorMatch.matchId === event.payload.match.matchId &&
                   context.activeMatchIdBeforeEvent === event.matchId
                 ) {

@@ -44,6 +44,9 @@ const testEnvironment = {
   INVITE_TOKEN: TEST_ONLY_SECRETS.invitationToken,
 };
 
+const args = process.argv.slice(2);
+if (args.includes("matrix.spec.ts"))
+  testEnvironment.CHAIN_REACTION_MATRIX = "1";
 try {
   await run("node_modules/vite/bin/vite.js", ["build"], process.env);
   await run(
@@ -52,6 +55,10 @@ try {
     testEnvironment,
   );
 } finally {
-  await rm(runtimePath, { recursive: true, force: true });
-  await rm(runtimeParent, { recursive: true, force: true });
+  await rm(runtimePath, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 250,
+  });
 }

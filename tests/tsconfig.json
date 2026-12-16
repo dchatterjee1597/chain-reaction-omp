@@ -2,7 +2,7 @@
   "extends": "../tsconfig.worker.json",
   "compilerOptions": {
     "composite": true,
-    "types": ["@cloudflare/vitest-pool-workers/types"]
+    "types": ["@cloudflare/vitest-plugin/types"]
   },
   "include": [
     "./env.d.ts",

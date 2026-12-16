@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=24.13.0"
   },
   "scripts": {
     "dev": "vite dev",
@@ -15,9 +15,10 @@
     "test:client": "vitest run --config vitest.client.config.ts",
     "test:watch": "vitest",
     "test:watch:client": "vitest --config vitest.client.config.ts",
+    "test:matrix": "node scripts/run-e2e.mjs matrix.spec.ts",
     "test:e2e": "node scripts/run-e2e.mjs",
     "test:e2e:headed": "node scripts/run-e2e.mjs --headed",
-    "install:e2e-browser": "playwright install chromium",
+    "install:e2e-browser": "playwright install chromium firefox webkit",
     "typecheck": "wrangler types --check && tsc -b",
     "cf-typegen": "wrangler types",
     "lint": "eslint . --max-warnings 0",
@@ -26,35 +27,36 @@
     "generate:secrets": "node scripts/generate-secrets.mjs",
     "check:bundle": "node scripts/verify-release-bundle.mjs",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build",
-    "check:release": "npm run check && npm run test:e2e && npm run check:bundle",
+    "check:release": "npm run check && npm run test:e2e && npm run test:matrix && npm run check:bundle",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
-    "react": "19.2.7",
-    "react-dom": "19.2.7"
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.12.1",
-    "@cloudflare/vite-plugin": "1.45.0",
-    "@cloudflare/vitest-pool-workers": "0.18.5",
+    "@axe-core/playwright": "4.14.1",
+    "@cloudflare/vite-plugin": "1.72.2",
+    "@cloudflare/vitest-plugin": "1.12.1",
     "@eslint/js": "10.0.1",
-    "@playwright/test": "1.61.1",
-    "@testing-library/react": "16.3.2",
-    "@types/node": "26.1.1",
-    "@types/react": "19.2.17",
-    "@types/react-dom": "19.2.3",
-    "@vitejs/plugin-react": "6.0.3",
-    "eslint": "10.7.0",
-    "eslint-config-prettier": "10.1.8",
+    "@playwright/test": "1.66.0",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.2.0",
     "eslint-plugin-react-hooks": "7.1.1",
-    "eslint-plugin-react-refresh": "0.5.3",
-    "globals": "17.7.0",
+    "eslint-plugin-react-refresh": "0.5.8",
+    "globals": "17.15.0",
     "jsdom": "29.1.1",
     "prettier": "3.9.5",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.64.0",
-    "vite": "8.1.4",
-    "vitest": "^4.1.0",
-    "wrangler": "4.111.0"
-  }
+    "typescript-eslint": "8.76.0",
+    "vite": "8.4.4",
+    "vitest": "4.1.12",
+    "wrangler": "4.175.0"
+  },
+  "license": "MIT"
 }

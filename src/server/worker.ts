@@ -34,6 +34,8 @@ import {
   INTERNAL_INVITATION_VERIFIER_HEADER,
 } from "./realtime/internal-auth";
 
+import { publicEndpoint } from "./public-lobby";
+export { PublicLobby } from "./public-lobby";
 export { GameRoom } from "./game-room";
 
 type RoomStub = ReturnType<Env["GAME_ROOM"]["getByName"]>;
@@ -248,10 +250,7 @@ async function adminLogin(request: Request, env: Env): Promise<Response> {
     verified = false;
   }
   if (!verified) {
-    const failure = await room.recordAdminLoginFailure({
-      clientActionId: loginBody.clientActionId,
-      privacyKey: requestPrivacyKey,
-    });
+    const failure = await room.recordAdminLoginFailure(requestPrivacyKey);
     const headers =
       failure.status === "OK" && !failure.allowed
         ? { "Retry-After": String(Math.max(1, failure.retryAfterSeconds)) }
@@ -331,75 +330,79 @@ async function adminLogout(request: Request, env: Env): Promise<Response> {
   });
 }
 
-async function invitationExchange(
-  request: Request,
+async function exchangeInvitationToken(
   env: Env,
-  encodedToken: string,
-): Promise<Response> {
-  if (request.method !== "GET") {
-    return apiError(405, "Method not allowed");
-  }
-  let token: string;
-  try {
-    token = decodeURIComponent(encodedToken);
-  } catch {
-    token = "";
-  }
+  token: string,
+): Promise<string | null> {
   const valid =
     token.length <= 512 &&
     env.INVITE_TOKEN.length >= 32 &&
     (await safelyEqualSecret(token, env.INVITE_TOKEN));
   if (!valid) {
-    return new Response(null, {
-      status: 303,
-      headers: {
-        "Cache-Control": "no-store",
-        Location: "/join?state=unavailable",
-        "Referrer-Policy": "no-referrer",
-      },
-    });
+    return null;
   }
   const credential = await createSignedCredential(
     "INVITATION",
     env.SESSION_SIGNING_KEY,
   );
   if (credential === null) {
-    return new Response(null, {
-      status: 303,
-      headers: {
-        "Cache-Control": "no-store",
-        Location: "/join?state=unavailable",
-        "Referrer-Policy": "no-referrer",
-      },
-    });
+    return null;
   }
   const result = await roomStub(env).createInvitationSession({
     clientActionId: crypto.randomUUID(),
     credentialVerifier: credential.verifier,
   });
   if (result.status !== "OK") {
-    return new Response(null, {
-      status: 303,
-      headers: {
-        "Cache-Control": "no-store",
-        Location: "/join?state=unavailable",
-        "Referrer-Policy": "no-referrer",
-      },
-    });
+    return null;
   }
-  return new Response(null, {
-    status: 303,
-    headers: {
-      "Cache-Control": "no-store",
-      Location: "/join",
-      "Referrer-Policy": "no-referrer",
-      "Set-Cookie": serializeSecureCookie(
-        INVITATION_COOKIE_NAME,
-        credential.credential,
-        INVITATION_SESSION_MAX_AGE_SECONDS,
-      ),
-    },
+  return serializeSecureCookie(
+    INVITATION_COOKIE_NAME,
+    credential.credential,
+    INVITATION_SESSION_MAX_AGE_SECONDS,
+  );
+}
+
+async function exchangeInvitation(
+  request: Request,
+  env: Env,
+): Promise<Response> {
+  if (request.method !== "POST") return apiError(405, "Method not allowed");
+  const parsed = await requireJsonMutation(request);
+  if (parsed instanceof Response) return parsed;
+  if (
+    !isExactObject(parsed.value, ["token"]) ||
+    typeof parsed.value.token !== "string"
+  ) {
+    return apiError(400, "Invalid request");
+  }
+  const cookie = await exchangeInvitationToken(env, parsed.value.token);
+  return jsonResponse(
+    { available: cookie !== null },
+    200,
+    cookie === null ? undefined : { "Set-Cookie": cookie },
+  );
+}
+
+async function legacyInvitation(
+  request: Request,
+  env: Env,
+  encodedToken: string,
+): Promise<Response> {
+  if (request.method !== "GET") return apiError(405, "Method not allowed");
+  let token: string;
+  try {
+    token = decodeURIComponent(encodedToken);
+  } catch {
+    token = "";
+  }
+  const cookie = await exchangeInvitationToken(env, token);
+  const headers = new Headers({
+    "Cache-Control": "no-store",
+    Location: cookie === null ? "/join?state=unavailable" : "/join",
+    "Referrer-Policy": "no-referrer",
   });
+  if (cookie !== null) headers.set("Set-Cookie", cookie);
+  return new Response(null, { status: 303, headers });
 }
 
 async function cleanJoin(request: Request, env: Env): Promise<Response> {
@@ -445,11 +448,12 @@ async function submitAdmission(request: Request, env: Env): Promise<Response> {
   ) {
     return apiError(400, "Invalid request");
   }
-  const [verifiers, requestPrivacyKey, newCredential] = await Promise.all([
-    requestVerifiers(request, env),
+  const verifiers = await requestVerifiers(request, env);
+  const [requestPrivacyKey, newCredential] = await Promise.all([
     privacyKey(request, env),
     createAdmissionCredential(
       parsed.value.clientActionId,
+      verifiers.invitationVerifier,
       env.SESSION_SIGNING_KEY,
     ),
   ]);
@@ -675,6 +679,8 @@ export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
     try {
+      if (url.pathname === "/api/public")
+        return await publicEndpoint(request, env);
       if (url.pathname === "/api/health") {
         return healthResponse(request);
       }
@@ -690,6 +696,8 @@ export default {
       if (url.pathname === "/api/session") {
         return await sessionApi(request, env);
       }
+      if (url.pathname === "/api/invitations/exchange")
+        return await exchangeInvitation(request, env);
       if (url.pathname === "/api/admissions") {
         return await submitAdmission(request, env);
       }
@@ -737,7 +745,7 @@ export default {
       }
       const invitation = /^\/join\/([^/]+)$/u.exec(url.pathname);
       if (invitation !== null) {
-        return await invitationExchange(request, env, invitation[1] ?? "");
+        return await legacyInvitation(request, env, invitation[1] ?? "");
       }
       if (url.pathname === "/join") {
         return await cleanJoin(request, env);

@@ -26,7 +26,6 @@ import {
 import type {
   AppliedCommandResult,
   Deadline,
-  ExceptionalDiagnostic,
   RoomAggregate,
   RoomCommand,
   RoomCommandResult,
@@ -34,11 +33,7 @@ import type {
   TechnicalUnavailableResult,
 } from "./room/types";
 import { normalizeUsername } from "./room/usernames";
-import {
-  parseExceptionalDiagnostic,
-  parseRoomCommand,
-  parseRoomCommandResult,
-} from "./room/validation";
+import { parseRoomCommand } from "./room/validation";
 import {
   ADMIN_LOGIN_BLOCK_MS,
   ADMIN_LOGIN_MAX_FAILURES,
@@ -83,8 +78,6 @@ import {
   type ResolvedConnectionIdentity,
 } from "./realtime/snapshots";
 
-const UNAVAILABLE_RESULT_KEY = "milestone-2:unavailable-result";
-const UNAVAILABLE_DIAGNOSTIC_KEY = "milestone-2:unavailable-diagnostic";
 const VERIFIER_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
 
 type CredentialVerifiers = Readonly<{
@@ -432,20 +425,6 @@ export class GameRoom extends DurableObject<Env> {
     this.securityRepository = new SecuritySqlRepository(ctx.storage);
 
     void ctx.blockConcurrencyWhile(async () => {
-      const storedUnavailable = parseRoomCommandResult(
-        await this.ctx.storage.get(UNAVAILABLE_RESULT_KEY),
-      );
-      const storedDiagnostic = parseExceptionalDiagnostic(
-        await this.ctx.storage.get(UNAVAILABLE_DIAGNOSTIC_KEY),
-      );
-      if (
-        storedUnavailable?.status === "TECHNICAL_UNAVAILABLE" &&
-        storedDiagnostic?.diagnosticId === storedUnavailable.diagnosticId
-      ) {
-        this.unavailable = storedUnavailable;
-        return;
-      }
-
       let loadedRoomRevision = 0;
       try {
         migrateSqlSchema(this.ctx.storage);
@@ -465,48 +444,27 @@ export class GameRoom extends DurableObject<Env> {
         await this.synchronizeAlarm(loaded.aggregate.deadlines);
         await this.recoverAttachedSockets(loaded.aggregate);
       } catch (error) {
-        const code =
-          error instanceof UnsupportedSqlSchemaError
-            ? "SCHEMA_VERSION_UNSUPPORTED"
-            : "PERSISTED_STATE_INVALID";
-        const quarantined =
-          error instanceof SecurityPersistenceError
-            ? this.repository.quarantinePersistedState(loadedRoomRevision)
-            : null;
-        const diagnosticId = quarantined?.diagnosticId ?? crypto.randomUUID();
-        const result: TechnicalUnavailableResult =
-          quarantined ??
-          ({
+        if (error instanceof SecurityPersistenceError) {
+          this.unavailable =
+            this.repository.quarantinePersistedState(loadedRoomRevision);
+        } else if (error instanceof UnsupportedSqlSchemaError) {
+          this.unavailable = {
             status: "TECHNICAL_UNAVAILABLE",
-            code,
+            code: "SCHEMA_VERSION_UNSUPPORTED",
             roomRevision: loadedRoomRevision,
-            diagnosticId,
-          } satisfies TechnicalUnavailableResult);
-        const diagnostic: ExceptionalDiagnostic = {
-          diagnosticId,
-          matchId: null,
-          moveId: null,
-          actingPlayerId: null,
-          turnNumber: null,
-          outcomeCode: result.code,
-          preMoveBoardHash: null,
-          lastProcessedBoardHash: null,
-          waveCount: 0,
-          explosionCount: 0,
-          timestamp: Date.now(),
-        };
-        await this.ctx.storage.put({
-          [UNAVAILABLE_RESULT_KEY]: result,
-          [UNAVAILABLE_DIAGNOSTIC_KEY]: diagnostic,
-        });
+            diagnosticId: crypto.randomUUID(),
+          };
+        } else {
+          // Let the runtime retry initialization after transient storage or socket failures.
+          throw error;
+        }
         console.error(
           JSON.stringify({
             event: "room_initialization_unavailable",
-            code,
-            diagnosticId,
+            code: this.unavailable.code,
+            diagnosticId: this.unavailable.diagnosticId,
           }),
         );
-        this.unavailable = result;
       }
     });
 
@@ -614,26 +572,16 @@ export class GameRoom extends DurableObject<Env> {
     return { status: "OK", ...decision };
   }
 
-  async recordAdminLoginFailure(value: unknown): Promise<RateLimitCheckResult> {
+  async recordAdminLoginFailure(
+    privacyKey: unknown,
+  ): Promise<RateLimitCheckResult> {
     const loaded = this.loadSecureAggregate();
     if (loaded.status === "TECHNICAL_UNAVAILABLE") {
       return loaded;
     }
-    if (
-      !isRecord(value) ||
-      !isOpaqueId(value.clientActionId) ||
-      !isVerifier(value.privacyKey)
-    ) {
+    if (!isVerifier(privacyKey)) {
       return { status: "OK", allowed: false, retryAfterSeconds: 1 };
     }
-    const storedAction = this.securityRepository.getSecurityActionResult(
-      value.clientActionId,
-    );
-    if (storedAction !== null) {
-      return { status: "OK", allowed: true, retryAfterSeconds: 0 };
-    }
-    const clientActionId = value.clientActionId;
-    const privacyKey = value.privacyKey;
     const now = Date.now();
     const admittedDecision = this.securityRepository.inspectRateLimit(
       "ADMIN_LOGIN",
@@ -652,20 +600,6 @@ export class GameRoom extends DurableObject<Env> {
         ADMIN_LOGIN_WINDOW_MS,
         ADMIN_LOGIN_MAX_FAILURES,
         ADMIN_LOGIN_BLOCK_MS,
-      );
-      this.securityRepository.recordSecurityActionResult(
-        clientActionId,
-        {
-          status: "OK",
-          roomRevision: loaded.aggregate.room.roomRevision,
-          participantId: null,
-          pendingAdmissionId: null,
-          revokedParticipantId: null,
-          expiresAt: null,
-          replayed: false,
-          sessionDisposition: null,
-        },
-        now,
       );
     });
     await this.synchronizeAlarm(loaded.aggregate.deadlines);
@@ -1926,7 +1860,12 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   private sendEvent(webSocket: WebSocket, event: ServerEvent): boolean {
-    const validated = parseServerEvent(event);
+    const hideMatch =
+      event.matchId !== null &&
+      this.ctx.getTags(webSocket).includes("category:INVITATION_ACCESS");
+    const validated = parseServerEvent(
+      hideMatch ? { ...event, matchId: null } : event,
+    );
     if (validated === null) {
       throw new TypeError("Server event failed runtime validation.");
     }
@@ -2616,7 +2555,6 @@ export class GameRoom extends DurableObject<Env> {
       if (session !== null && identity !== null) {
         return { session, identity };
       }
-      return null;
     }
     return null;
   }
@@ -2784,8 +2722,7 @@ export class GameRoom extends DurableObject<Env> {
         now,
       );
       if (
-        identity !== null &&
-        identity.category === attachment.category &&
+        identity?.category === attachment.category &&
         identity.participantId === attachment.participantId &&
         identity.pendingAdmissionId === attachment.pendingAdmissionId
       ) {
