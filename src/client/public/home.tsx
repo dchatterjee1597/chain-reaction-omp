@@ -57,7 +57,7 @@ export function LandingPage() {
               />
             ))}
           </div>
-          <p className="eyebrow">Turn-based strategy · 2–8 players</p>
+          <p className="eyebrow">Turn-based strategy · 1v1</p>
           <h1>Chain Reaction</h1>
           <p>
             Build a chain, capture your rivals’ orbs and be the last colour
@@ -65,7 +65,7 @@ export function LandingPage() {
           </p>
           <div className="button-row">
             <a className="button button--primary" href="#rooms">
-              Public rooms
+              Multiplayer
             </a>
             <a className="button button--secondary" href="#solo">
               Single player

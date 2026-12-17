@@ -25,6 +25,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "generate:secrets": "node scripts/generate-secrets.mjs",
+    "check:site": "node scripts/check-site.mjs",
+    "check:staging": "npm run check:release",
     "check:bundle": "node scripts/verify-release-bundle.mjs",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build",
     "check:release": "npm run check && npm run test:e2e && npm run test:matrix && npm run check:bundle",

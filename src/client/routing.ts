@@ -1,5 +1,5 @@
 export type AppRoute =
-  "landing" | "admin" | "join" | "ui-preview" | "not-found";
+  "landing" | "private-host" | "admin" | "join" | "ui-preview" | "not-found";
 
 export function resolveAppRoute(
   pathname: string,
@@ -8,6 +8,8 @@ export function resolveAppRoute(
   if (pathname === "/" || pathname === "") {
     return "landing";
   }
+  if (pathname === "/private-host" || pathname === "/private-host/")
+    return "private-host";
   if (pathname === "/admin" || pathname === "/admin/") {
     return "admin";
   }

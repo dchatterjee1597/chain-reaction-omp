@@ -4,6 +4,7 @@ import { parseCookies, serializeSecureCookie } from "./security/cookies";
 import { encodeBase64Url } from "./security/encoding";
 import {
   command,
+  empty,
   locate,
   nextDeadline,
   presence,
@@ -62,23 +63,21 @@ function parse(message: string): Command | null {
     return null;
   }
   if (!raw || typeof raw !== "object") return null;
-  const { type, code, name, watching, match, revision, row, column } =
-    raw as Record<string, unknown>;
-  if (type === "create" && typeof name === "string") return { type, name };
-  if (typeof code !== "string") return null;
+  const { type, name, target, match, revision, row, column } = raw as Record<
+    string,
+    unknown
+  >;
+  if (type === "enter" && typeof name === "string") return { type, name };
+  if (type === "ready" || type === "stay" || type === "leave") return { type };
   if (
-    type === "join" &&
-    typeof name === "string" &&
-    typeof watching === "boolean"
+    (type === "challenge" ||
+      type === "accept" ||
+      type === "cancel" ||
+      type === "watch" ||
+      type === "back") &&
+    typeof target === "string"
   )
-    return { type, name, code, watching };
-  if (
-    type === "leave" ||
-    type === "ready" ||
-    type === "switch" ||
-    type === "again"
-  )
-    return { type, code };
+    return { type, target };
   if (
     type === "move" &&
     typeof match === "string" &&
@@ -86,10 +85,9 @@ function parse(message: string): Command | null {
     typeof row === "number" &&
     typeof column === "number"
   )
-    return { type, code, match, revision, row, column };
+    return { type, match, code: match, revision, row, column };
   return null;
 }
-
 interface Client {
   key: string;
   last: number;
@@ -102,13 +100,29 @@ function info(ws: WebSocket) {
 }
 
 export class PublicLobby extends DurableObject<Env> {
+  overview() {
+    const d = this.load();
+    return {
+      startsToday:
+        d.budget?.day === Math.floor(Date.now() / 86400000)
+          ? d.budget.starts
+          : 0,
+      guests: d.users.length,
+      online: d.users.filter((u) => !u.awayUntil).length,
+      ready: d.users.filter((u) => u.ready).length,
+      watching: d.users.filter((u) => u.watching).length,
+      offers: d.offers.length,
+      playing: d.matches.filter((m) => !m.result).length,
+      connections: this.ctx.getWebSockets().length,
+    };
+  }
   private load() {
-    return this.ctx.storage.kv.get<Directory>("rooms-v1") ?? [];
+    return this.ctx.storage.kv.get<Directory>("lobby-v2") ?? empty();
   }
   private sync(rooms: Directory, now: number, actor?: WebSocket, error = "") {
     const previous = this.load();
     const changed = JSON.stringify(previous) !== JSON.stringify(rooms);
-    if (changed) this.ctx.storage.kv.put("rooms-v1", rooms);
+    if (changed) this.ctx.storage.kv.put("lobby-v2", rooms);
     let deadline = nextDeadline(rooms);
     for (const socket of this.ctx.getWebSockets()) {
       const data = info(socket);
@@ -193,6 +207,15 @@ export class PublicLobby extends DurableObject<Env> {
     const rooms = this.load();
     sweep(rooms, now);
     const error = c ? command(rooms, data.key, c, now) : "Invalid action.";
+    if (!error && c?.type === "accept")
+      console.log(
+        JSON.stringify({
+          event: "public_match_started",
+          active: rooms.matches.filter((m) => !m.result).length,
+        }),
+      );
+    if (error.includes("full") || error.includes("busy"))
+      console.warn(JSON.stringify({ event: "public_capacity_reached" }));
     await this.sync(rooms, now, ws, error);
   }
   private async disconnect(ws: WebSocket) {
@@ -223,9 +246,8 @@ export class PublicLobby extends DurableObject<Env> {
       } else if (!data.closed) live.add(data.key);
     }
     // Reconcile after a runtime restart where close callbacks may never arrive.
-    for (const room of rooms)
-      for (const s of room.seats)
-        if (!live.has(s.key)) presence(rooms, s.key, false, now);
+    for (const s of rooms.users)
+      if (!live.has(s.key)) presence(rooms, s.key, false, now);
     sweep(rooms, now);
     await this.sync(rooms, now);
   }

@@ -1,10 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  SEATS,
-  type Round,
-  type Update,
-  type Command,
-} from "../../shared/public";
+import { type Round, type Update, type Command } from "../../shared/public";
 import { seconds } from "./time";
 import { Match } from "./match";
 
@@ -115,36 +110,31 @@ export function Rooms() {
   }, []);
   const update = snapshot?.update;
   const room = update?.table;
-  const me = room?.seats.find((s) => s.id === update?.me);
+  const me = update?.me;
+  const self = update?.lobby.find((s) => s.id === me);
   const now = time + (snapshot?.offset ?? 0);
   const round = room?.round;
-  const leave =
-    room && me ? (
-      <button
-        className="button button--secondary"
-        disabled={!enabled}
-        onClick={() => {
-          if (
-            !round ||
-            round.result ||
-            !round.game.players.some((p) => p.id === me.id && !p.eliminated) ||
-            window.confirm("Leave this match and forfeit your place?")
-          )
-            send({ type: "leave", code: room.code });
-        }}
-      >
-        Leave room
-      </button>
-    ) : null;
+  const offer = update?.offers[0];
+  const action = (label: string, c: Command, primary = false) => (
+    <button
+      className={"button button--" + (primary ? "primary" : "secondary")}
+      disabled={!enabled}
+      onClick={() => {
+        send(c);
+      }}
+    >
+      {label}
+    </button>
+  );
   return (
     <>
       <div className="public-top">
-        <h1>{room ? "Room " + room.code : "Public rooms"}</h1>
-        {!room || status ? (
+        <h1>{round ? "Live match" : "Ready lobby"}</h1>
+        {!me || status ? (
           <a href="#">Home</a>
-        ) : (
-          <span>{me?.watching ? "Spectating" : me?.name}</span>
-        )}
+        ) : !round ? (
+          action("Leave lobby", { type: "leave" })
+        ) : null}
       </div>
       {status ? (
         <p role="status">
@@ -152,180 +142,148 @@ export function Rooms() {
         </p>
       ) : null}
       {update?.error ? <p role="alert">{update.error}</p> : null}
-      {room && me ? (
-        <>
-          {round ? (
-            <Match
-              key={round.id}
-              round={round}
-              previous={snapshot?.previous ?? null}
-              seats={room.seats}
-              me={me.id}
-              now={now}
-              enabled={!status}
-              onMove={(row, column) => {
-                send({
-                  type: "move",
-                  code: room.code,
-                  match: round.id,
-                  revision: round.revision,
-                  row,
-                  column,
-                });
-              }}
-            >
-              {round.result && !me.watching ? (
-                <button
-                  className="button button--primary"
-                  disabled={!enabled}
-                  onClick={() => {
-                    send({ type: "again", code: room.code });
-                  }}
-                >
-                  Return to lobby
-                </button>
-              ) : null}
-              {leave}
-            </Match>
-          ) : (
-            <section className="room-card">
-              <p className="eyebrow">Waiting room</p>
-              <h2>Ready up to play</h2>
-              <p>
-                Share the room code. Play starts automatically when all players
-                are ready. Anyone can join or watch.
-              </p>
-              <ul>
-                {room.seats.map((s) => (
-                  <li key={s.id}>
-                    <strong>
-                      {s.name}
-                      {s.id === me.id ? " (you)" : ""}
-                    </strong>
-                    <span>
-                      {s.awayUntil
-                        ? "Offline " + seconds(s.awayUntil, now)
-                        : s.watching
-                          ? "Spectating"
-                          : s.ready
-                            ? "Ready"
-                            : "Not ready"}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <div className="button-row">
-                {!me.watching ? (
-                  <button
-                    className="button button--primary"
-                    disabled={!enabled}
-                    onClick={() => {
-                      send({ type: "ready", code: room.code });
-                    }}
-                  >
-                    {me.ready ? "Cancel ready" : "Ready up"}
-                  </button>
-                ) : null}
-                <button
-                  className="button button--secondary"
-                  disabled={!enabled}
-                  onClick={() => {
-                    send({ type: "switch", code: room.code });
-                  }}
-                >
-                  {me.watching ? "Play" : "Spectate"}
-                </button>
-                {leave}
-              </div>
-            </section>
-          )}
-          <p className="fine">
-            Five minutes per turn · Reconnect within 90 seconds · Leaving
-            forfeits your place and clears your orbs.
-          </p>
-        </>
-      ) : (
-        <section className="room-card">
+      {!me ? (
+        <form
+          className="room-card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            send({ type: "enter", name });
+          }}
+        >
           <label htmlFor="nickname">Public nickname</label>
           <div className="button-row">
             <input
               id="nickname"
-              value={name}
               maxLength={20}
+              value={name}
+              placeholder="Automatic if blank"
               onChange={(e) => {
                 setName(e.target.value);
               }}
-              placeholder="Automatic if blank"
             />
-            <button
-              className="button button--primary"
-              disabled={!enabled}
-              onClick={() => {
-                send({ type: "create", name });
-              }}
-            >
-              Create room
+            <button className="button button--primary" disabled={!enabled}>
+              Enter lobby
             </button>
           </div>
-          <p className="fine">
-            Temporary nickname · One seat per browser · Up to eight players per
-            room
+          <p>
+            Hang out, watch a match or get ready to play.{" "}
+            <a href="#solo">Play solo</a>
           </p>
-          <h2>Live rooms</h2>
-          {!status && !update?.rooms.length ? (
-            <p>
-              No rooms yet. Create one or <a href="#solo">play single player</a>
-              .
+        </form>
+      ) : round ? (
+        <Match
+          key={round.id}
+          round={round}
+          previous={snapshot?.previous ?? null}
+          me={me}
+          seats={room.seats}
+          enabled={!status}
+          now={now}
+          onMove={(row, column) => {
+            send({
+              type: "move",
+              code: round.id,
+              match: round.id,
+              revision: round.revision,
+              row,
+              column,
+            });
+          }}
+        >
+          {round.result || !round.game.players.some((p) => p.id === me) ? (
+            action("Return to lobby", { type: "back", target: round.id })
+          ) : (
+            <button
+              className="button button--secondary"
+              disabled={!enabled}
+              onClick={() => {
+                if (window.confirm("Forfeit and return to the lobby?"))
+                  send({ type: "back", target: round.id });
+              }}
+            >
+              Forfeit
+            </button>
+          )}
+          <p>
+            Five minutes per turn · 90 seconds to reconnect. The earlier
+            deadline applies.
+          </p>
+        </Match>
+      ) : self ? (
+        <section className="room-card">
+          <p className="eyebrow">
+            {self.name} · {self.ready ? "Ready" : "Not ready"}
+          </p>
+          {action(
+            self.ready ? "Set not ready" : "Ready up",
+            { type: "ready" },
+            true,
+          )}
+          {update.idleAt - now <= 300000 ? (
+            <p role="status">
+              Seat expires in {seconds(update.idleAt, now)}{" "}
+              {action("Stay in lobby", { type: "stay" })}
             </p>
           ) : null}
+          {offer ? (
+            <div role="status">
+              <p>
+                {offer.to === me ? "Challenge from " : "Waiting for "}
+                {
+                  update.lobby.find(
+                    (s) => s.id === (offer.to === me ? offer.from : offer.to),
+                  )?.name
+                }{" "}
+                · {seconds(offer.until, now)}
+              </p>
+              <div className="button-row">
+                {offer.to === me
+                  ? action("Accept", { type: "accept", target: offer.id }, true)
+                  : null}
+                {action(offer.to === me ? "Decline" : "Cancel", {
+                  type: "cancel",
+                  target: offer.id,
+                })}
+              </div>
+            </div>
+          ) : (
+            <p>
+              Ready players can challenge each other. A random player starts.
+            </p>
+          )}
+          <h2>In the lobby · {update.lobby.length}</h2>
           <ul>
-            {update?.rooms.map((r) => (
-              <li key={r.code}>
-                <div>
-                  <strong>
-                    {r.code} · {r.creator}
-                  </strong>
-                  <div>
-                    {r.playing ? "In play" : "Waiting"} · {r.players}/{SEATS}
-                  </div>
-                </div>
-                <div className="button-row">
-                  {!r.playing && r.players < SEATS ? (
-                    <button
-                      className="button button--primary"
-                      disabled={!enabled}
-                      onClick={() => {
-                        send({
-                          type: "join",
-                          name,
-                          code: r.code,
-                          watching: false,
-                        });
-                      }}
-                    >
-                      Join
-                    </button>
-                  ) : null}
-                  <button
-                    className="button button--secondary"
-                    disabled={!enabled}
-                    onClick={() => {
-                      send({
-                        type: "join",
-                        name,
-                        code: r.code,
-                        watching: true,
-                      });
-                    }}
-                  >
-                    Spectate
-                  </button>
-                </div>
+            {update.lobby.map((s) => (
+              <li key={s.id}>
+                <strong>
+                  {s.name}
+                  {s.id === me ? " (you)" : ""}
+                </strong>
+                <span>
+                  {s.awayUntil ? "Offline" : s.ready ? "Ready" : "Not ready"}
+                </span>
+                {self.ready && s.ready && s.id !== me && !offer
+                  ? action("Challenge", { type: "challenge", target: s.id })
+                  : null}
               </li>
             ))}
           </ul>
+          <h2>Live matches · {update.matches.length}/12</h2>
+          <ul>
+            {update.matches.map((m) => (
+              <li key={m.code}>
+                <strong>{m.names.join(" vs ")}</strong>
+                <span>{m.watchers} watching</span>
+                {action("Spectate", { type: "watch", target: m.code })}
+              </li>
+            ))}
+          </ul>
+          <p className="fine">
+            Challenges expire in 45 seconds. After 20 idle minutes you become
+            Not ready. Your seat expires after an hour.
+          </p>
         </section>
-      )}
+      ) : null}
     </>
   );
 }

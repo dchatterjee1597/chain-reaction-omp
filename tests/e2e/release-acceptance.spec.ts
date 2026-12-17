@@ -104,18 +104,18 @@ test.describe.serial("Stage 9A release acceptance", () => {
     expect(health.headers()["referrer-policy"]).toBe("no-referrer");
     expect(health.headers()["x-content-type-options"]).toBe("nosniff");
 
-    const adminResponse = await adminPage.goto("/admin");
+    const adminResponse = await adminPage.goto("/private-host");
     expect(adminResponse?.status()).toBe(200);
     expect(adminResponse?.headers()["content-security-policy"]).toBe(
       APPLICATION_CSP,
     );
     expect(adminResponse?.headers()["referrer-policy"]).toBe("no-referrer");
     await expect(
-      adminPage.getByRole("heading", { name: "Open the private room" }),
+      adminPage.getByRole("heading", { name: "Admin sign in" }),
     ).toBeVisible();
     await adminPage.reload();
     await expect(
-      adminPage.getByRole("heading", { name: "Open the private room" }),
+      adminPage.getByRole("heading", { name: "Admin sign in" }),
     ).toBeVisible();
     await expectNoHorizontalOverflow(adminPage);
     await assertAccessible(adminPage, testInfo, "administrator-login");
@@ -479,7 +479,7 @@ test.describe.serial("Stage 9A release acceptance", () => {
     await playerPage.setViewportSize({ width: 1_366, height: 768 });
 
     adminPage = guard(await adminContext.newPage());
-    await adminPage.goto("/admin");
+    await adminPage.goto("/private-host");
     await expect(
       adminPage.getByLabel("Chain Reaction game board"),
     ).toBeVisible();
@@ -775,7 +775,7 @@ test.describe.serial("Stage 9A release acceptance", () => {
     ).toBeVisible();
 
     adminPage = guard(await adminContext.newPage());
-    await adminPage.goto("/admin");
+    await adminPage.goto("/private-host");
     await expect(
       adminPage.getByRole("heading", { name: `Welcome, ${ADMIN_USERNAME}` }),
     ).toBeVisible();

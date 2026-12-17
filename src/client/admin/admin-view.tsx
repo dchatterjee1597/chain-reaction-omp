@@ -25,11 +25,7 @@ export function AdminLoginView({
   const action = useActionRequest(onAuthenticated);
 
   return (
-    <PageLayout
-      eyebrow="Administrator"
-      title="Open the private room"
-      description="Use the generated administrator credential saved in your password manager."
-    >
+    <PageLayout eyebrow="Chain Reaction" title="Admin sign in">
       <form
         className="form-stack auth-form"
         onSubmit={(event) => {
@@ -68,7 +64,6 @@ export function AdminLoginView({
             {showPassphrase ? "Hide" : "Show"}
           </button>
         </div>
-        <p className="field-help">Password-manager paste is supported.</p>
         <button
           className="button button--primary button--full"
           type="submit"
@@ -123,7 +118,7 @@ export function AdminDashboard({
     <PageLayout
       eyebrow="Administrator room"
       title={`Welcome, ${session.participant.username}`}
-      description="Approve guests and prepare the authoritative ready lobby."
+      description="Private game controls."
       wide
     >
       <div className="admin-toolbar">

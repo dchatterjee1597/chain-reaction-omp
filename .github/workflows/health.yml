@@ -1,0 +1,22 @@
+name: Site health
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 * * * *"
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: vars.GAME_ORIGIN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/check-site.mjs "$GAME_ORIGIN"
+        env:
+          GAME_ORIGIN: ${{ vars.GAME_ORIGIN }}

@@ -1,3 +1,4 @@
+import { AdminConsole } from "./admin/console";
 import { AdminDashboard, AdminLoginView } from "./admin/admin-view";
 import { RealtimeStatus, StatusBanner } from "./components/status";
 import { useSession } from "./hooks/use-session";
@@ -16,6 +17,7 @@ import { UiPreviewPage } from "./views/ui-preview";
 export function App() {
   const route = resolveAppRoute(window.location.pathname, import.meta.env.DEV);
 
+  if (route === "admin") return <AdminConsole />;
   if (route === "landing") return <LandingPage />;
   return (
     <>
@@ -24,7 +26,7 @@ export function App() {
         <p>This version needs a browser window at least 900 pixels wide.</p>
       </div>
       <div className="application-root">
-        {route === "admin" ? <AdminRoute /> : null}
+        {route === "private-host" ? <PrivateHostRoute /> : null}
         {route === "join" ? (
           window.location.search === "?state=unavailable" ? (
             <GenericUnavailableInvitation />
@@ -39,7 +41,7 @@ export function App() {
   );
 }
 
-function AdminRoute() {
+function PrivateHostRoute() {
   const state = useSession();
   if (state.loading && state.session === null) {
     return <LoadingPage />;

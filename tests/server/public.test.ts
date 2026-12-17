@@ -5,15 +5,10 @@ import {
   evictDurableObject,
 } from "cloudflare:test";
 import { it, expect } from "vitest";
-import {
-  active,
-  GRACE_MS,
-  TURN_MS,
-  type Command,
-} from "../../src/shared/public";
+import { active, GRACE_MS, TURN_MS } from "../../src/shared/public";
 import {
   command,
-  locate,
+  empty,
   nextDeadline,
   presence,
   sweep,
@@ -21,189 +16,149 @@ import {
   type Directory,
 } from "../../src/server/public-domain";
 import worker from "../../src/server/worker";
-
-function setup(keys = ["Alice", "Ben", "Cora"]) {
-  const rooms: Directory = [];
-  function send(key: string, c: Command) {
-    expect(command(rooms, key, c, 0)).toBe("");
+function fill(n = 2) {
+  const d = empty();
+  for (let i = 0; i < n; i++) {
+    const key = String(i);
+    expect(command(d, key, { type: "enter", name: "P" + key }, 0)).toBe("");
+    command(d, key, { type: "ready" }, 0);
   }
-  send("Alice", { type: "create", name: "Alice" });
-  const room = rooms[0];
-  if (!room) throw Error();
-  const code = room.code;
-  for (const name of keys.slice(1))
-    send(name, { type: "join", code, name, watching: false });
-  for (const name of keys) send(name, { type: "ready", code });
-  const round = room.round;
-  if (!round) throw Error();
-  return { rooms, code, room, round, send };
+  return d;
 }
-
-it("restricts a table's moves to the current player and revision, including across rooms", () => {
-  const { rooms, code, round, send } = setup();
-  send("watch", { type: "join", code, name: "Guest", watching: true });
-  send("other", { type: "create", name: "Alice" });
-  expect(view(rooms, "other", 0).table?.round).toBeNull();
-  expect(JSON.stringify(view(rooms, "watch", 0))).not.toContain('"key"');
+function pair(d: Directory, i = 0) {
+  const target = d.users[i + 1]?.id ?? "";
+  expect(command(d, String(i), { type: "challenge", target }, 0)).toBe("");
+  const id = d.offers[0]?.id ?? "";
+  expect(command(d, String(i), { type: "accept", target: id }, 0)).toBeTruthy();
+  expect(command(d, String(i + 1), { type: "accept", target: id }, 0)).toBe("");
+  const m = d.matches.at(-1);
+  if (!m) throw Error();
+  return m;
+}
+it("expires challenges, readiness and idle seats", () => {
+  const d = fill();
+  command(d, "0", { type: "challenge", target: d.users[1]?.id ?? "" }, 0);
+  expect(nextDeadline(d)).toBe(45000);
+  sweep(d, 45000);
+  expect(d.offers).toHaveLength(0);
+  sweep(d, 1200000);
+  expect(d.users.some((u) => u.ready)).toBe(false);
+  sweep(d, 3600000);
+  expect(d.users).toHaveLength(0);
+});
+it("isolates simultaneous games and spectators", () => {
+  const d = fill(5);
+  const m = pair(d);
+  pair(d, 2);
+  expect(view(d, "4", 0).matches).toHaveLength(2);
+  command(d, "4", { type: "watch", target: m.id }, 1);
   const move = {
     type: "move",
-    match: round.id,
+    match: m.id,
+    code: m.id,
     revision: 0,
-    code,
     row: 0,
     column: 0,
   } as const;
-  for (const key of ["other", "watch", "Ben"])
-    expect(command(rooms, key, move, 0)).toBeTruthy();
-  send("Alice", move);
-  expect(command(rooms, "Ben", move, 1)).toBeTruthy();
-  expect(round.game.turnNumber).toBe(2);
+  for (const key of ["2", "4"]) expect(command(d, key, move, 2)).toBeTruthy();
+  const id = d.users.find((u) => u.id === active(m.game))?.key ?? "";
+  expect(command(d, id, move, 2)).toBe("");
+  expect(command(d, id, move, 2)).toBeTruthy();
+  command(d, "0", { type: "back", target: m.id }, 3);
+  expect(m.result).toBe("P1 wins");
+  command(d, "1", { type: "back", target: m.id }, 4);
+  expect(view(d, "4", 4).table).toBeNull();
+  expect(d.matches).toHaveLength(1);
 });
-
-it("keeps the match running when the creator leaves before completing the opening", () => {
-  const { rooms, room, round, code, send } = setup();
-  send("Alice", { type: "leave", code });
-  expect(room.seats).toHaveLength(2);
-  expect(active(round.game)).toBe(locate(rooms, "Ben").seat?.id);
-  send("Ben", {
-    type: "move",
-    match: round.id,
-    revision: 1,
-    code,
-    row: 0,
-    column: 0,
-  });
-  send("Cora", {
-    type: "move",
-    match: round.id,
-    revision: 2,
-    code,
-    row: 5,
-    column: 10,
-  });
-  expect(round.game.openingRoundComplete).toBe(true);
-  expect(round.result).toBeNull();
-  expect(active(round.game)).toBe(locate(rooms, "Ben").seat?.id);
+it("restores a seat without extending turn clocks", () => {
+  const d = fill();
+  const m = pair(d);
+  presence(d, "0", false, 0);
+  sweep(d, GRACE_MS - 1);
+  presence(d, "0", true, GRACE_MS - 1);
+  expect(nextDeadline(d)).toBe(TURN_MS);
+  presence(d, "0", false, GRACE_MS);
+  sweep(d, 2 * GRACE_MS);
+  expect(m.result).toBe("P1 wins");
 });
-
-it("reserves a seat for 90 seconds, restores it on reconnect and clears orbs on expiry", () => {
-  const { rooms, round, code, send } = setup();
-  send("Alice", {
-    type: "move",
-    match: round.id,
-    revision: 0,
-    code,
-    row: 0,
-    column: 0,
-  });
-  presence(rooms, "Alice", false, 1);
-  expect(nextDeadline(rooms)).toBe(1 + GRACE_MS);
-  sweep(rooms, GRACE_MS);
-  presence(rooms, "Alice", true, GRACE_MS);
-  expect(nextDeadline(rooms)).toBe(TURN_MS);
-  presence(rooms, "Alice", false, GRACE_MS + 1);
-  sweep(rooms, 2 * GRACE_MS + 1);
-  expect(round.game.board[0]?.[0]?.orbCount).toBe(0);
-  expect(round.deadline).toBe(TURN_MS);
-  expect(locate(rooms, "Alice").seat).toBeUndefined();
-  expect(round.result).toBeNull();
-});
-
-it("forfeits idle turns even with a live connection and releases idle rooms", () => {
-  const { rooms, round } = setup();
-  sweep(rooms, TURN_MS - 1);
-  expect(round.revision).toBe(0);
-  sweep(rooms, TURN_MS);
-  expect(round.revision).toBe(1);
-  expect(round.deadline).toBe(2 * TURN_MS);
-  sweep(rooms, 2 * TURN_MS);
-  expect(round.result).toBe("Cora wins");
-  sweep(rooms, 2 * TURN_MS + 20 * 60_000);
-  expect(rooms).toHaveLength(0);
-});
-
-it("rejects cross-site public session requests and issues an HttpOnly cookie same-origin", async () => {
-  for (const origin of ["https://other.example", "https://game.example"]) {
-    const res = await worker.fetch(
-      new Request("https://game.example/api/public", {
-        method: "POST",
-        headers: { Origin: origin },
-      }),
-      env,
-    );
-    if (origin.includes("other")) expect(res.status).toBe(403);
-    else
-      expect(res.headers.get("Set-Cookie")).toContain(
-        "Secure; HttpOnly; SameSite=Strict",
-      );
-  }
-});
-
-it("processes overdue turns through the real alarm after eviction", async () => {
-  const stub = env.PUBLIC_LOBBY.getByName("test-alarm");
-  const { rooms, round } = setup(["Alice", "Ben"]);
-  round.deadline = Date.now() - 1;
+it("handles overdue turns on alarm after eviction", async () => {
+  const stub = env.PUBLIC_LOBBY.getByName("stage-alarm");
+  const d = fill();
+  const m = pair(d);
+  m.deadline = Date.now() - 1;
   await runInDurableObject(stub, async (_, ctx) => {
-    ctx.storage.kv.put("rooms-v1", rooms);
-    await ctx.storage.setAlarm(Date.now() + 60_000);
+    ctx.storage.kv.put("lobby-v2", d);
+    await ctx.storage.setAlarm(Date.now() + 60000);
   });
   await evictDurableObject(stub);
-  expect(await runDurableObjectAlarm(stub)).toBe(true);
+  await runDurableObjectAlarm(stub);
   await runInDurableObject(stub, (_, ctx) => {
-    expect(ctx.storage.kv.get<Directory>("rooms-v1")?.[0]?.round?.result).toBe(
-      "Ben wins",
-    );
+    expect(
+      ctx.storage.kv.get<Directory>("lobby-v2")?.matches[0]?.notice,
+    ).toContain("ran out");
   });
 });
-
-it("waits for player readiness, transfers the listing and starts without a creator", () => {
-  const rooms: Directory = [];
-  command(rooms, "host", { type: "create", name: "Host" }, 0);
-  const code = rooms[0]?.code ?? "";
-  for (const name of ["Red", "Blue", "Watch"]) {
-    expect(
-      command(
-        rooms,
-        name,
-        { type: "join", name, code, watching: name === "Watch" },
-        0,
-      ),
-    ).toBe("");
-  }
-  for (const key of ["Red", "Blue"])
-    command(rooms, key, { type: "ready", code }, 0);
-  expect(rooms[0]?.round).toBeNull();
-  command(rooms, "host", { type: "leave", code }, 0);
-  expect(view(rooms, "visitor", 0).rooms[0]?.creator).toBe("Red");
-  expect(rooms[0]?.round?.names).toEqual(["Red", "Blue"]);
-});
-
-it("does not auto-start an idle lobby during simultaneous seat cleanup", () => {
-  const rooms: Directory = [];
-  command(rooms, "host", { type: "create", name: "Host" }, 0);
-  const code = rooms[0]?.code ?? "";
-  for (const name of ["Red", "Blue"]) {
-    command(rooms, name, { type: "join", name, code, watching: false }, 0);
-    command(rooms, name, { type: "ready", code }, 0);
-  }
-  sweep(rooms, 20 * 60_000);
-  expect(rooms).toHaveLength(0);
-});
-
-it("enforces directory and seat limits and keeps guest names unique within each room", () => {
-  const rooms: Directory = [];
-  for (let i = 0; i < 12; i++)
-    expect(
-      command(rooms, String(i), { type: "create", name: "Creator" }, 0),
-    ).toBe("");
+it("holds 64 users with 12 concurrent matches and rejects overflow", () => {
+  const d = fill(64);
+  for (let i = 0; i < 24; i += 2) pair(d, i);
+  expect(command(d, "more", { type: "enter", name: "Extra" }, 1)).toContain(
+    "full",
+  );
   expect(
-    command(rooms, "extra", { type: "create", name: "Extra" }, 0),
+    command(d, "24", { type: "challenge", target: d.users[25]?.id ?? "" }, 1),
   ).toContain("busy");
-  const code = rooms[0]?.code ?? "";
-  const join = (name: string) =>
-    command(rooms, name, { type: "join", name, code, watching: false }, 0);
-  expect(join(" creator ")).toContain("taken");
-  for (let i = 0; i < 7; i++) expect(join("P" + String(i))).toBe("");
-  expect(join("Ninth")).toContain("No seats");
-  expect(rooms[0]?.seats).toHaveLength(8);
+  for (const m of d.matches) {
+    for (let n = 0; n < 20; n++) {
+      const key = d.users.find((u) => u.id === active(m.game))?.key ?? "";
+      expect(
+        command(
+          d,
+          key,
+          {
+            type: "move",
+            match: m.id,
+            code: m.id,
+            row: Math.floor(n / 11),
+            column: n % 11,
+            revision: n,
+          },
+          n,
+        ),
+      ).toBe("");
+    }
+    expect(m.game.turnNumber).toBe(21);
+  }
+  for (const u of d.users)
+    expect(JSON.stringify(view(d, u.key, 1))).not.toContain('"key"');
+});
+it("protects the console and public entry", async () => {
+  expect(
+    (
+      await worker.fetch(
+        new Request("https://game.example/api/admin/overview"),
+        env,
+      )
+    ).status,
+  ).toBe(403);
+  expect(
+    (
+      await worker.fetch(
+        new Request("https://game.example/api/public", {
+          method: "POST",
+          headers: { Origin: "https://other.example" },
+        }),
+        env,
+      )
+    ).status,
+  ).toBe(403);
+});
+
+it("reserves ongoing games when the daily start budget is exhausted", () => {
+  const d = fill(4);
+  d.budget = { day: 0, starts: 499 };
+  pair(d);
+  const c = { type: "challenge", target: d.users[3]?.id ?? "" } as const;
+  expect(command(d, "2", c, 10)).toContain("midnight");
+  expect(d.matches).toHaveLength(1);
+  expect(command(d, "2", c, 86400000)).toBe("");
 });

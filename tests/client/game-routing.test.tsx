@@ -67,7 +67,7 @@ function guestSessionFromSnapshot(
 }
 
 beforeEach(() => {
-  window.history.pushState({}, "", "/admin");
+  window.history.pushState({}, "", "/private-host");
   currentState = state({ category: "UNAUTHENTICATED" });
 });
 

@@ -383,25 +383,18 @@ async function exchangeInvitation(
   );
 }
 
-async function legacyInvitation(
+function legacyInvitation(
   request: Request,
-  env: Env,
-  encodedToken: string,
-): Promise<Response> {
+  _env: Env,
+  _encodedToken: string,
+): Response {
   if (request.method !== "GET") return apiError(405, "Method not allowed");
-  let token: string;
-  try {
-    token = decodeURIComponent(encodedToken);
-  } catch {
-    token = "";
-  }
-  const cookie = await exchangeInvitationToken(env, token);
   const headers = new Headers({
     "Cache-Control": "no-store",
-    Location: cookie === null ? "/join?state=unavailable" : "/join",
+    Location: "/join?state=unavailable",
     "Referrer-Policy": "no-referrer",
   });
-  if (cookie !== null) headers.set("Set-Cookie", cookie);
+
   return new Response(null, { status: 303, headers });
 }
 
@@ -693,6 +686,17 @@ export default {
       if (url.pathname === "/api/admin/logout") {
         return await adminLogout(request, env);
       }
+      if (url.pathname === "/api/admin/overview") {
+        if (request.method !== "GET") return apiError(405, "GET required");
+        const session = await roomStub(env).getSessionSummary(
+          await requestVerifiers(request, env),
+        );
+        if (session.category !== "ADMIN")
+          return apiError(403, "Administrator required");
+        return jsonResponse(
+          await env.PUBLIC_LOBBY.getByName("public-v1").overview(),
+        );
+      }
       if (url.pathname === "/api/session") {
         return await sessionApi(request, env);
       }
@@ -745,7 +749,7 @@ export default {
       }
       const invitation = /^\/join\/([^/]+)$/u.exec(url.pathname);
       if (invitation !== null) {
-        return await legacyInvitation(request, env, invitation[1] ?? "");
+        return legacyInvitation(request, env, invitation[1] ?? "");
       }
       if (url.pathname === "/join") {
         return await cleanJoin(request, env);
@@ -756,9 +760,7 @@ export default {
         JSON.stringify({
           event: "unhandled_api_error",
           method: request.method,
-          route: url.pathname.startsWith("/join/")
-            ? "/join/:credential"
-            : url.pathname,
+          route: url.pathname.startsWith("/join") ? "join" : "api",
           errorType: error instanceof Error ? error.name : typeof error,
         }),
       );

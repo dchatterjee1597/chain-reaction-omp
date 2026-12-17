@@ -78,7 +78,7 @@ describe("landing and administrator views", () => {
     expect(
       screen.getByRole("link", { name: "Administrator entry" }),
     ).toHaveProperty("pathname", "/admin");
-    expect(screen.getByRole("link", { name: "Public rooms" })).toHaveProperty(
+    expect(screen.getByRole("link", { name: "Multiplayer" })).toHaveProperty(
       "hash",
       "#rooms",
     );

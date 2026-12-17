@@ -100,7 +100,7 @@ export function JoinView({
         title="Open the administrator room"
         description="This browser is authenticated as the administrator."
       >
-        <a className="button button--primary" href="/admin">
+        <a className="button button--primary" href="/private-host">
           Continue to administrator view
         </a>
         <AppFooter />

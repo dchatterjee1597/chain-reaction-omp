@@ -1,3 +1,5 @@
+import { TEST_ONLY_SECRETS } from "./test-secrets.mjs";
+import { execFileSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
 import { assertAccessible, expectNoHorizontalOverflow } from "./helpers";
 
@@ -5,6 +7,10 @@ test("solo responds, survives refresh and restarts on a small screen", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  execFileSync(process.execPath, [
+    "scripts/check-site.mjs",
+    "http://localhost:4173",
+  ]);
   await page.goto("/");
   await page.getByText("Single player", { exact: true }).click();
   const cells = page.locator("[data-game-cell]");
@@ -17,76 +23,109 @@ test("solo responds, survives refresh and restarts on a small screen", async ({
   await page.getByText("Restart", { exact: true }).click();
   await expect(page.locator(".game-cell--occupied")).toHaveCount(0);
   await page.getByText("Home", { exact: true }).click();
-  await expect(page.getByText("Public rooms")).toBeVisible();
+  await expect(page.getByText("Multiplayer")).toBeVisible();
 });
 
-test("public room starts without admin, resumes, allows watching, and survives creator leaving", async ({
-  browser,
-}, testInfo) => {
-  const a = await browser.newPage(),
+async function pair(
+  a: import("@playwright/test").Page,
+  b: import("@playwright/test").Page,
+) {
+  for (const [i, page] of [a, b].entries()) {
+    await page.goto("/#rooms");
+    await page.getByLabel("Public nickname").fill(i ? "Ben" : "Alice");
+    await page.getByText("Enter lobby").click();
+    await page.getByText("Ready up", { exact: true }).click();
+  }
+  await a.getByText("Challenge", { exact: true }).click();
+  await b.getByText("Accept", { exact: true }).click();
+  await expect(a.locator("[data-game-cell]")).toHaveCount(66);
+  return (await a.locator("[data-game-cell]").first().isEnabled())
+    ? ([a, b] as const)
+    : ([b, a] as const);
+}
+test("challenge, spectate, resume and forfeit", async ({ browser }, info) => {
+  const a = await (await browser.newContext()).newPage(),
     b = await (await browser.newContext()).newPage(),
     c = await browser.newPage();
-  try {
-    await a.goto("/#rooms");
-    await a.getByLabel("Public nickname").fill("Alice");
-    await a.getByText("Create room", { exact: true }).click();
-    await expect(a.getByText("Ready up to play")).toBeVisible();
-    await b.goto("/#rooms");
-    await b.getByLabel("Public nickname").fill("Ben");
-    await b.getByText("Join", { exact: true }).click();
-    await a.getByText("Ready up", { exact: true }).click();
-    await b.getByText("Ready up", { exact: true }).click();
-    await a.locator("[data-game-cell]").first().click();
-    await expect(b.getByText("Your turn", { exact: true })).toBeVisible();
-    await b.reload();
-    await expect(b.getByText("Your turn", { exact: true })).toBeVisible();
-    await expect(b.locator(".game-cell--occupied")).toHaveCount(1);
-    await b.locator("[data-game-cell]").last().click();
-    await c.goto("/#rooms");
-    await c.getByText("Spectate", { exact: true }).click();
-    await expect(c.locator(".game-cell--occupied")).toHaveCount(2);
-    await expect(c.locator("[data-game-cell]:enabled")).toHaveCount(0);
-    await a.locator("[data-game-cell]").first().click();
-    await expect(b.locator(".game-cell--occupied")).toHaveCount(3);
-    await assertAccessible(b, testInfo, "public-match");
-    a.once("dialog", (dialog) => {
-      void dialog.accept();
-    });
-    await a.getByText("Leave room", { exact: true }).click();
-    await expect(b.getByText("Ben wins")).toBeVisible();
-    await b.getByText("Return to lobby", { exact: true }).click();
-    await expect(b.getByText("Ready up to play")).toBeVisible();
-    await b.getByText("Leave room", { exact: true }).click();
-    await expect(c.getByText("Create room", { exact: true })).toBeVisible();
-  } finally {
-    await Promise.all([a.close(), b.close(), c.close()]);
+  const [first, second] = await pair(a, b);
+  await first.locator("[data-game-cell]").first().click();
+  await expect(second.getByText("Your turn")).toBeVisible();
+  await second.reload();
+  await expect(second.locator(".game-cell--occupied")).toHaveCount(1);
+  await c.goto("/#rooms");
+  await c.getByText("Enter lobby").click();
+  await c.getByText("Spectate").click();
+  await expect(c.locator(".game-cell--occupied")).toHaveCount(1);
+  await expect(c.locator("[data-game-cell]:enabled")).toHaveCount(0);
+  await second.locator("[data-game-cell]").last().click();
+  await first.locator("[data-game-cell]").first().click();
+  await expect(c.locator(".game-cell--occupied")).toHaveCount(3);
+  await assertAccessible(second, info, "match");
+  first.once("dialog", (dialog) => {
+    void dialog.accept();
+  });
+  await first.getByText("Forfeit", { exact: true }).click();
+  await expect(second.getByText(/ wins$/)).toBeVisible();
+  await second.getByText("Return to lobby").click();
+  for (const page of [a, b, c]) {
+    await page.getByText("Leave lobby").click();
+    await expect(page.getByText("Enter lobby")).toBeVisible();
+    await page.close();
   }
 });
-
-test("a disconnected creator forfeits after the real reconnect window", async ({
-  browser,
-}) => {
+test("real disconnect grace", async ({ browser }) => {
   test.setTimeout(130000);
-  const a = await browser.newPage(),
-    b = await browser.newPage();
+  const [first, second] = await pair(
+    await browser.newPage(),
+    await browser.newPage(),
+  );
+  const started = Date.now();
+  await first.close();
+  await expect(second.getByText(/^Offline /)).toBeVisible();
+  await expect(second.getByText(/ wins$/)).toBeVisible({ timeout: 105000 });
+  expect(Date.now() - started).toBeGreaterThanOrEqual(89000);
+  await second.close();
+});
+
+test("admin console reads live multiplayer activity without becoming a private host", async ({
+  page,
+  browser,
+}, info) => {
+  const sockets: string[] = [];
+  page.on("websocket", (ws) => sockets.push(ws.url()));
+  await page.goto("/");
+  await expect(page.locator(".start-game .button").first()).toHaveText(
+    "Multiplayer",
+  );
+  await page.getByRole("link", { name: "Administrator entry" }).click();
+  await page
+    .getByLabel("Administrator passphrase")
+    .fill(TEST_ONLY_SECRETS.administratorPassphrase);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByText("Live matches")).toBeVisible();
+  await expect(
+    page.getByText(/Pending admission|Start Game|private room|Welcome,/i),
+  ).toHaveCount(0);
+  await assertAccessible(page, info, "console");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expectNoHorizontalOverflow(page);
+  const guest = await browser.newPage();
   try {
-    await a.goto("/#rooms");
-    await a.getByLabel("Public nickname").fill("Alex");
-    await a.getByText("Create room", { exact: true }).click();
-    await a.getByText("Ready up", { exact: true }).click();
-    await b.goto("/#rooms");
-    await b.getByLabel("Public nickname").fill("Sam");
-    await b.getByText("Join", { exact: true }).click();
-    await b.getByText("Ready up", { exact: true }).click();
-    await expect(a.getByText("Your turn")).toBeVisible();
-    const started = Date.now();
-    await a.close();
-    await expect(b.getByText(/^Offline /)).toBeVisible();
-    await expect(b.getByText("Sam wins")).toBeVisible({ timeout: 105000 });
-    expect(Date.now() - started).toBeGreaterThanOrEqual(89000);
-    await b.getByText("Leave room", { exact: true }).click();
-    await expect(b.getByText("Create room", { exact: true })).toBeVisible();
+    await guest.goto("/#rooms");
+    await guest.getByText("Enter lobby").click();
+    await guest.getByText("Ready up", { exact: true }).click();
+    await expect(
+      page
+        .locator(".activity-grid div")
+        .filter({ hasText: "Ready to play" })
+        .locator("dd"),
+    ).toHaveText("1", { timeout: 22000 });
+    await guest.getByText("Leave lobby").click();
   } finally {
-    await Promise.all([a.close(), b.close()]);
+    await guest.close();
   }
+  await page.reload();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByLabel("Administrator passphrase")).toBeVisible();
+  expect(sockets.filter((s) => s.includes("/api/ws"))).toHaveLength(0);
 });

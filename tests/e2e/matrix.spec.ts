@@ -27,32 +27,40 @@ test("solo, rotation, touch or keyboard, room joining and reconnect", async ({
     await expectNoHorizontalOverflow(page);
   }
   await activate(page.getByRole("link", { name: "Home" }));
-  await activate(page.getByRole("link", { name: "Public rooms" }));
+  await activate(page.getByRole("link", { name: "Multiplayer" }));
   await page.getByLabel("Public nickname").fill("MobilePlayer12345678");
-  const create = page.getByRole("button", { name: "Create room" });
-  await expect(create).toBeEnabled();
-  await activate(create);
-  await expect(page.getByText("Ready up to play")).toBeVisible();
+  const enter = page.getByText("Enter lobby");
+  await expect(enter).toBeEnabled();
+  await activate(enter);
+  await activate(page.getByText("Ready up", { exact: true }));
   await expectNoHorizontalOverflow(page);
   const other = await browser.newPage();
   try {
     await other.goto("/#rooms");
-    await other.getByRole("button", { name: "Join", exact: true }).click();
-    await other.getByRole("button", { name: "Ready up" }).click();
-    await activate(page.getByRole("button", { name: "Ready up" }));
+    await other.getByText("Enter lobby").click();
+    await other.getByText("Ready up", { exact: true }).click();
+    await activate(page.getByText("Challenge", { exact: true }));
+    await other.getByText("Accept", { exact: true }).click();
+    await expect(cells).toHaveCount(66);
+    if (await cells.first().isDisabled())
+      await other.locator("[data-game-cell]").last().click();
     await expect(cells.first()).toBeEnabled();
     await activate(cells.first());
-    await expect(other.locator(".game-cell--occupied")).toHaveCount(1);
+    await expect(other.locator("[data-game-cell]").first()).toHaveClass(
+      /occupied/,
+    );
     await page.reload();
-    await expect(page.locator(".game-cell--occupied")).toHaveCount(1);
+    await expect(cells.first()).toHaveClass(/occupied/);
     await expectNoHorizontalOverflow(page);
     page.once("dialog", (dialog) => {
       void dialog.accept();
     });
-    await activate(page.getByRole("button", { name: "Leave room" }));
-    await expect(create).toBeEnabled();
-    await other.getByRole("button", { name: "Leave room" }).click();
-    await expect(other.getByText("Create room")).toBeVisible();
+    await activate(page.getByText("Forfeit", { exact: true }));
+    await other.getByText("Return to lobby").click();
+    for (const p of [page, other]) {
+      await p.getByText("Leave lobby").click();
+      await expect(p.getByText("Enter lobby")).toBeVisible();
+    }
   } finally {
     await other.close();
   }

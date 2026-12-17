@@ -1,307 +1,293 @@
 import { createInitialGameState, resolveMove } from "../engine";
-import { advanceTurn } from "../engine/rules";
 import { normalizeUsername } from "./room/usernames";
 import {
   active,
   GRACE_MS,
-  SEATS,
   TURN_MS,
-  type Command,
+  SEATS,
+  MATCH_LIMIT,
+  DAILY_STARTS,
+  type Challenge,
   type Seat,
-  type Table,
+  type Command,
+  type Round,
   type Update,
 } from "../shared/public";
 
-export interface Member extends Seat {
+interface Member extends Seat {
   key: string;
+  match: string | null;
   idleAt: number;
+  readyUntil: number;
 }
-export interface Room extends Table {
-  seats: Member[];
+export interface Directory {
+  budget?: { day: number; starts: number };
+  users: Member[];
+  matches: Round[];
+  offers: Challenge[];
 }
-export type Directory = Room[];
-const IDLE_MS = 20 * 60_000;
-
-export function locate(rooms: Directory, key: string) {
-  const room = rooms.find((r) => r.seats.some((s) => s.key === key));
-  return { room, seat: room?.seats.find((s) => s.key === key) };
+export function empty(): Directory {
+  return { users: [], matches: [], offers: [] };
 }
-
+export function locate(d: Directory, key: string) {
+  return { seat: d.users.find((u) => u.key === key) };
+}
+const HOUR = 3600000;
+function seat({ id, name, ready, watching, awayUntil }: Member): Seat {
+  return { id, name, ready, watching, awayUntil };
+}
 export function view(
-  rooms: Directory,
+  d: Directory,
   key: string,
   now: number,
   error = "",
 ): Update {
-  const { room, seat } = locate(rooms, key);
+  const u = locate(d, key).seat;
+  const round = d.matches.find((m) => m.id === u?.match);
   return {
     now,
     error,
-    me: seat?.id ?? null,
-    table: room
+    me: u?.id ?? null,
+    idleAt: u?.idleAt ?? 0,
+    table: round
       ? {
-          code: room.code,
-          round: room.round,
-          seats: room.seats.map(({ id, name, ready, watching, awayUntil }) => ({
-            id,
-            name,
-            ready,
-            watching,
-            awayUntil,
-          })),
+          code: round.id,
+          round,
+          seats: d.users.filter((p) => p.match === round.id).map(seat),
         }
       : null,
-    rooms: room
-      ? []
-      : rooms.flatMap((r) => {
-          const first = r.seats.find((s) => !s.watching);
-          return first && r.round?.result == null
-            ? [
-                {
-                  code: r.code,
-                  creator: first.name,
-                  players: r.seats.filter((s) => !s.watching).length,
-                  playing: !!r.round,
-                },
-              ]
-            : [];
-        }),
+    lobby: u && !round ? d.users.filter((p) => !p.match).map(seat) : [],
+    offers: u ? d.offers.filter((o) => o.from === u.id || o.to === u.id) : [],
+    matches:
+      u && !round
+        ? d.matches
+            .filter((m) => !m.result)
+            .map((m) => ({
+              code: m.id,
+              names: m.names,
+              watchers: d.users.filter((p) => p.watching && p.match === m.id)
+                .length,
+            }))
+        : [],
   };
 }
-
-function startIfReady(room: Room, now: number) {
-  const players = room.seats.filter((s) => !s.watching);
-  if (
-    room.round ||
-    players.length < 2 ||
-    players.some((s) => !s.ready || s.awayUntil !== null || s.idleAt <= now)
-  )
-    return;
-  room.round = {
-    id: crypto.randomUUID(),
-    names: players.map((s) => s.name),
-    game: createInitialGameState(players.map((s) => s.id)),
+function cancel(d: Directory, u: Member) {
+  d.offers = d.offers.filter((o) => o.from !== u.id && o.to !== u.id);
+}
+function reset(d: Directory, u: Member, now: number) {
+  cancel(d, u);
+  u.match = null;
+  u.watching = false;
+  u.ready = false;
+  u.idleAt = now + HOUR;
+}
+function finish(d: Directory, m: Round, result: string, now: number) {
+  m.result = result;
+  for (const p of d.users) if (p.match === m.id) p.idleAt = now + 20 * 60000;
+}
+function forfeit(d: Directory, m: Round, id: string, now: number, why: string) {
+  if (m.result) return;
+  const i = m.game.players.findIndex((p) => p.id === id);
+  if (i < 0) return;
+  m.notice = String(m.names[i]) + " " + why;
+  finish(d, m, String(m.names[1 - i]) + " wins", now);
+}
+function leave(d: Directory, u: Member, now: number, drop: boolean) {
+  const m = d.matches.find((x) => x.id === u.match);
+  if (m && !u.watching) forfeit(d, m, u.id, now, "left the match.");
+  reset(d, u, now);
+  if (drop) d.users = d.users.filter((p) => p !== u);
+  if (m && !d.users.some((p) => p.match === m.id && !p.watching)) {
+    for (const p of d.users) if (p.match === m.id) reset(d, p, now);
+    d.matches = d.matches.filter((x) => x !== m);
+  }
+}
+export function presence(
+  d: Directory,
+  key: string,
+  online: boolean,
+  now: number,
+) {
+  const u = locate(d, key).seat;
+  if (!u) return;
+  if (online) u.awayUntil = null;
+  else {
+    u.awayUntil ??= now + GRACE_MS;
+    u.ready = false;
+    cancel(d, u);
+  }
+}
+export function sweep(d: Directory, now: number) {
+  d.offers = d.offers.filter((o) => o.until > now);
+  for (const m of d.matches) {
+    if (m.result) continue;
+    const offline = d.users
+      .filter((u) => u.match === m.id && !u.watching && u.awayUntil !== null)
+      .sort((a, b) => (a.awayUntil ?? 0) - (b.awayUntil ?? 0))[0];
+    if (offline?.awayUntil && offline.awayUntil <= Math.min(now, m.deadline))
+      forfeit(d, m, offline.id, now, "disconnected.");
+    else if (m.deadline <= now)
+      forfeit(d, m, active(m.game) ?? "", now, "ran out of time.");
+  }
+  for (const u of [...d.users]) {
+    if (u.ready && u.readyUntil <= now) {
+      u.ready = false;
+      cancel(d, u);
+    }
+    if (u.awayUntil !== null && u.awayUntil <= now) leave(d, u, now, true);
+    else if (u.idleAt <= now) leave(d, u, now, !u.match);
+  }
+}
+export function nextDeadline(d: Directory) {
+  return Math.min(
+    ...d.offers.map((o) => o.until),
+    ...d.matches.filter((m) => !m.result).map((m) => m.deadline),
+    ...d.users.map((u) =>
+      Math.min(
+        u.awayUntil ?? Infinity,
+        u.idleAt,
+        u.ready ? u.readyUntil : Infinity,
+      ),
+    ),
+  );
+}
+export function command(
+  d: Directory,
+  key: string,
+  c: Command,
+  now: number,
+): string {
+  const u = locate(d, key).seat;
+  if (c.type === "enter") {
+    if (u) return "";
+    if (d.users.length >= SEATS) return "Lobby full. Try single player.";
+    const id = crypto.randomUUID();
+    const n = normalizeUsername(c.name.trim() || "Player " + id.slice(0, 6));
+    if (!n) return "Choose a nickname up to 20 characters.";
+    if (
+      d.users.some(
+        (p) => normalizeUsername(p.name)?.usernameKey === n.usernameKey,
+      )
+    )
+      return "Nickname already taken.";
+    d.users.push({
+      id,
+      key,
+      name: n.username,
+      ready: false,
+      watching: false,
+      match: null,
+      awayUntil: null,
+      idleAt: now + HOUR,
+      readyUntil: 0,
+    });
+    return "";
+  }
+  if (u?.awayUntil !== null) return "Enter the lobby again.";
+  if (c.type === "leave") {
+    leave(d, u, now, true);
+    return "";
+  }
+  if (u.match) {
+    const m = d.matches.find((x) => x.id === u.match);
+    if (c.type === "back" && c.target === u.match) {
+      leave(d, u, now, false);
+      return "";
+    }
+    if (
+      !m ||
+      c.type !== "move" ||
+      u.watching ||
+      m.result ||
+      c.match !== m.id ||
+      m.revision !== c.revision ||
+      active(m.game) !== u.id
+    )
+      return "Wait for your turn.";
+    const move = resolveMove(m.game, u.id, c.row, c.column);
+    if (!move.accepted) return "Choose your own or an empty cell.";
+    m.game = move.finalState;
+    m.revision++;
+    m.lastMove = { row: c.row, column: c.column };
+    m.deadline = now + TURN_MS;
+    if (move.outcome.type !== "CONTINUE")
+      finish(
+        d,
+        m,
+        move.outcome.type === "VICTORY" ? u.name + " wins" : "Technical draw",
+        now,
+      );
+    return "";
+  }
+  if (c.type === "stay" || c.type === "ready") {
+    if (c.type === "ready") {
+      u.ready = !u.ready;
+      cancel(d, u);
+    }
+    u.idleAt = now + HOUR;
+    u.readyUntil = now + 1200000;
+    return "";
+  }
+  if (!("target" in c)) return "No active match.";
+  if (c.type === "watch") {
+    if (!d.matches.some((m) => m.id === c.target && !m.result))
+      return "Match ended.";
+    reset(d, u, now);
+    u.match = c.target;
+    u.watching = true;
+    return "";
+  }
+  const offer = d.offers.find(
+    (o) => o.id === c.target && (o.from === u.id || o.to === u.id),
+  );
+  if (c.type === "cancel" && offer) {
+    cancel(d, u);
+    return "";
+  }
+  const p = d.users.find(
+    (x) => x.id === (c.type === "challenge" ? c.target : offer?.from),
+  );
+  if (!p || p === u || !u.ready || !p.ready || p.match || p.awayUntil !== null)
+    return "Challenge no longer available.";
+  const day = Math.floor(now / 86400000);
+  if (d.budget?.day === day && d.budget.starts >= DAILY_STARTS)
+    return "Daily match budget full. New games resume at midnight UTC.";
+  if (d.matches.filter((m) => !m.result).length >= MATCH_LIMIT)
+    return "All 12 matches are busy.";
+  if (c.type === "challenge") {
+    if (
+      d.offers.some((o) =>
+        [u.id, p.id].some((id) => o.from === id || o.to === id),
+      )
+    )
+      return "Challenge already pending.";
+    d.offers.push({
+      id: crypto.randomUUID(),
+      from: u.id,
+      to: p.id,
+      until: now + 45000,
+    });
+    return "";
+  }
+  if (c.type !== "accept" || offer?.to !== u.id) return "Challenge expired.";
+  const id = crypto.randomUUID();
+  d.budget = { day, starts: (d.budget?.day === day ? d.budget.starts : 0) + 1 };
+  const pair =
+    (crypto.getRandomValues(new Uint8Array(1))[0] ?? 0) % 2 ? [u, p] : [p, u];
+  for (const player of pair) {
+    reset(d, player, now);
+    player.match = id;
+    player.idleAt = Number.MAX_SAFE_INTEGER;
+  }
+  d.matches.push({
+    id,
+    names: pair.map((x) => x.name),
+    game: createInitialGameState(pair.map((x) => x.id)),
     deadline: now + TURN_MS,
     result: null,
     notice: "",
     revision: 0,
     lastMove: null,
-  };
-  for (const s of room.seats) s.ready = false;
-}
-
-function forfeit(room: Room, id: string, reason: string, now: number) {
-  const round = room.round;
-  if (!round) return;
-  const game = round.game;
-  if (round.result || !game.players.some((p) => p.id === id && !p.eliminated))
-    return;
-  const players = game.players.map((p) =>
-    p.id === id ? { ...p, eliminated: true, hasCompletedFirstMove: true } : p,
-  );
-  const next = {
-    ...game,
-    players,
-    openingRoundComplete: players.every((p) => p.hasCompletedFirstMove),
-    board: game.board.map((row) =>
-      row.map((c) =>
-        c.ownerPlayerId === id ? { ownerPlayerId: null, orbCount: 0 } : c,
-      ),
-    ),
-  };
-  round.notice = reason;
-  round.lastMove = null;
-  round.revision++;
-  const survivor = players.findIndex((p) => !p.eliminated);
-  if (players.filter((p) => !p.eliminated).length === 1) {
-    for (const s of room.seats) s.idleAt = now + IDLE_MS;
-    round.result = String(round.names[survivor]) + " wins";
-    round.game = next;
-  } else if (active(game) === id) {
-    round.game = advanceTurn(next);
-    round.deadline = now + TURN_MS;
-  } else round.game = next;
-}
-
-function remove(
-  rooms: Directory,
-  room: Room,
-  seat: Member,
-  now: number,
-  why: string,
-) {
-  if (room.round) forfeit(room, seat.id, seat.name + " " + why, now);
-  room.seats = room.seats.filter((s) => s !== seat);
-  if (!room.seats.some((s) => !s.watching))
-    rooms.splice(rooms.indexOf(room), 1);
-  else startIfReady(room, now);
-}
-
-export function presence(
-  rooms: Directory,
-  key: string,
-  online: boolean,
-  now: number,
-) {
-  const { room, seat } = locate(rooms, key);
-  if (!seat || !room) return;
-  if (!online && seat.awayUntil === null) {
-    seat.awayUntil = now + GRACE_MS;
-    seat.ready = false;
-  } else if (online) seat.awayUntil = null;
-}
-
-function expiry(room: Room, s: Member) {
-  return Math.min(
-    s.awayUntil ?? Infinity,
-    room.round && !room.round.result ? Infinity : s.idleAt,
-  );
-}
-
-export function sweep(rooms: Directory, now: number) {
-  for (const room of [...rooms]) {
-    // Apply an earlier disconnect before a later turn timeout even on delayed alarms.
-    for (const seat of [...room.seats]) {
-      if (!rooms.includes(room)) break;
-      if (
-        seat.awayUntil !== null &&
-        seat.awayUntil <= now &&
-        seat.awayUntil <= (room.round?.deadline ?? Infinity)
-      )
-        remove(rooms, room, seat, now, "disconnected.");
-    }
-    if (!rooms.includes(room)) continue;
-    const round = room.round;
-    if (round && !round.result && round.deadline <= now) {
-      const id = active(round.game);
-      if (id)
-        forfeit(
-          room,
-          id,
-          String(round.names[round.game.currentTurnOrderIndex]) +
-            " ran out of time.",
-          now,
-        );
-    }
-    for (const seat of [...room.seats]) {
-      if (!rooms.includes(room)) break;
-      if (expiry(room, seat) <= now)
-        remove(rooms, room, seat, now, "disconnected.");
-    }
-  }
-}
-
-export function nextDeadline(rooms: Directory) {
-  let at = Infinity;
-  for (const r of rooms) {
-    if (r.round && !r.round.result) at = Math.min(at, r.round.deadline);
-    for (const s of r.seats) at = Math.min(at, expiry(r, s));
-  }
-  return at;
-}
-
-export function command(
-  rooms: Directory,
-  key: string,
-  c: Command,
-  now: number,
-): string {
-  const { room, seat } = locate(rooms, key);
-  if (c.type === "create" || c.type === "join") {
-    if (room) return "Leave your current room first.";
-    if (rooms.reduce((n, r) => n + r.seats.length, 0) >= 64)
-      return "Multiplayer is full. Try single player.";
-    const id = crypto.randomUUID();
-    const name = normalizeUsername(c.name.trim() || "Player " + id.slice(0, 5));
-    if (!name) return "Choose a visible nickname up to 20 characters.";
-    let target: Room;
-    const watching = c.type === "join" && c.watching;
-    if (c.type === "create") {
-      if (rooms.length >= 12)
-        return "All rooms are busy. Join an existing room.";
-      let code: string;
-      do {
-        code = crypto.randomUUID().slice(0, 6).toUpperCase();
-      } while (rooms.some((r) => r.code === code));
-      target = { code, seats: [], round: null };
-      rooms.push(target);
-    } else {
-      const found = rooms.find((r) => r.code === c.code);
-      if (!found || found.round?.result) return "This room has closed.";
-      target = found;
-      if (target.round && !watching) return "Already playing. Choose Spectate.";
-      if (
-        target.seats.some(
-          (s) => normalizeUsername(s.name)?.usernameKey === name.usernameKey,
-        ) ||
-        target.round?.names.some(
-          (n) => normalizeUsername(n)?.usernameKey === name.usernameKey,
-        )
-      )
-        return "That nickname is taken.";
-      if (target.seats.filter((s) => s.watching === watching).length >= SEATS)
-        return "No seats left for that role.";
-    }
-    target.seats.push({
-      key,
-      id,
-      name: name.username,
-      ready: false,
-      watching,
-      awayUntil: null,
-      idleAt: now + IDLE_MS,
-    });
-    return "";
-  }
-  if (!room || !seat || room.code !== c.code || seat.awayUntil !== null)
-    return "You are no longer in this room.";
-  const round = room.round;
-  if (c.type === "leave") {
-    remove(rooms, room, seat, now, "left the room.");
-    return "";
-  }
-  if (c.type === "again" && round?.result && !seat.watching) {
-    room.round = null;
-    for (const s of room.seats) {
-      s.idleAt = now + IDLE_MS;
-      s.ready = false;
-    }
-    return "";
-  }
-  if (!round) {
-    if (c.type === "switch") {
-      if (
-        room.seats.filter((s) => s.watching !== seat.watching).length >= SEATS
-      )
-        return "No seats left for that role.";
-      if (!seat.watching && room.seats.every((s) => s === seat || s.watching))
-        return "The last player must stay or leave the room.";
-      seat.watching = !seat.watching;
-      seat.ready = false;
-    } else if (c.type === "ready" && !seat.watching) seat.ready = !seat.ready;
-    else return "Choose a player seat to ready up.";
-    seat.idleAt = now + IDLE_MS;
-    startIfReady(room, now);
-    return "";
-  }
-  if (
-    c.type !== "move" ||
-    round.result ||
-    round.id !== c.match ||
-    round.revision !== c.revision ||
-    active(round.game) !== seat.id
-  )
-    return "Wait for your turn.";
-  const move = resolveMove(round.game, seat.id, c.row, c.column);
-  if (!move.accepted) return "Choose an empty cell or one of your own.";
-  round.game = move.finalState;
-  round.lastMove = { row: c.row, column: c.column };
-  round.revision++;
-  round.deadline = now + TURN_MS;
-  if (move.outcome.type !== "CONTINUE") {
-    round.result =
-      move.outcome.type === "VICTORY" ? seat.name + " wins" : "Technical draw";
-    for (const s of room.seats) s.idleAt = now + IDLE_MS;
-  }
+  });
   return "";
 }

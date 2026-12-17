@@ -1,6 +1,6 @@
 # Chain Reaction OMP
 
-Play Chain Reaction against Ion in your browser, or create, join and spectate public matches. Public play needs no invitation, account or administrator.
+Play Chain Reaction against Ion in your browser, or challenge another player and watch live matches from a shared lobby. Public play needs no invitation, account or administrator.
 
 [MIT license](LICENSE) · [Third-party notices](public/notices.txt) · [Privacy](public/privacy.html) · [Contributing](CONTRIBUTING.md)
 
@@ -9,12 +9,13 @@ Play Chain Reaction against Ion in your browser, or create, join and spectate pu
 Use Node.js 24 and run `npm ci` followed by `npm run dev`. Open the local URL printed by Vite. Use separate browser profiles for two players. Public rooms and solo work without private game secrets. Use localhost or HTTPS for the secure multiplayer cookie.
 
 - **Single player** starts immediately at `/#solo`. You move first. Ion evaluates legal cells and simulates bursts to find captures. Refresh restores the moves in the same tab when session storage is available. Restart resets the board and Home clears the save. Solo sends no moves to the server.
-- **Public rooms** at `/#rooms` lists open rooms by code and first player. Pick a public nickname or leave it blank. Choose Create room, Join or Spectate. Share the code so friends can find the listing. Anyone can enter. Each room allows two to eight players and up to eight spectators. All players must ready up. Players move in seating order. The creator has no special privileges.
-- **Continuity** gives you five minutes per turn. Reopen Public rooms in the same browser within 90 seconds of a detected disconnect to reclaim your seat. The earlier deadline applies. Leaving, timing out or missing the reconnect window forfeits the round and clears your orbs. The last remaining player wins. Any player can return the group to the waiting room after the result. Waiting and finished seats expire after 20 minutes of inactivity. A room closes when its last player leaves.
+- **Ready lobby** at `/#rooms` accepts a temporary nickname or assigns one. Hang out as Not ready, spectate any live game or ready up and challenge another ready player. A challenge expires in 45 seconds. Accepting starts a 1v1 game with a randomly selected first player. Each participant can return independently.
+- **Timeouts** apply after 20 idle minutes for readiness and one hour for a lobby seat, with a five-minute warning. A player has five minutes per turn and 90 seconds to return after a detected disconnect. The earlier deadline applies. Timeouts and forfeits award the opponent the game. Results expire after 20 minutes.
+- **Administrator** at `/admin` uses the existing private administrator login. Activity updates every 15 seconds. Private hosting is separate at `/private-host`. See [operations](docs/OPERATIONS.md).
 - **Guest data** includes a one-day HttpOnly session cookie. The server stores its hash, your temporary public name, presence, room and game state. A second multiplayer tab takes control. Leaving removes the seat, though names in a round remain until that round is cleared. A hash of the connecting IP limits simultaneous sockets. Choose a nickname you are comfortable displaying publicly.
 - **Private play** retains the original desktop administrator and invitation routes, with separate credentials and host rules. The remaining milestone notes below describe this private mode unless specified.
 
-The public lobby uses a separate SQLite Durable Object (`PUBLIC_LOBBY`, migration `v2`) and same-origin `POST /api/public` plus WebSocket upgrades on the same path. The initial limits are 12 rooms, 64 seated guests including reservations and spectators, admission thresholds of 96 socket connections overall and 16 per network address. Returning seat holders can reconnect above those socket thresholds. These are configuration choices pending load testing. Production deployment still includes the private routes and their three required secrets.
+The public lobby uses a separate SQLite Durable Object (`PUBLIC_LOBBY`, migration `v2`) and same-origin `POST /api/public` plus WebSocket upgrades on the same path. The initial limits are 12 concurrent matches, 64 seated guests including reservations and spectators, admission thresholds of 96 socket connections overall and 16 per network address. Returning seat holders can reconnect above those socket thresholds. These are configuration choices pending load testing. Production deployment still includes the private routes and their three required secrets.
 
 ## Browser checks
 
@@ -46,7 +47,7 @@ See [`docs/RELEASE_ACCEPTANCE.md`](docs/RELEASE_ACCEPTANCE.md) for the Scenario 
 
 Copy `.dev.vars.example` to `.dev.vars` only for an explicitly approved local production-like test and replace every placeholder. Include only `ADMIN_PASSWORD_HASH`, `SESSION_SIGNING_KEY`, and `INVITE_TOKEN`; never include the owner-held `ADMIN_PASSPHRASE`. `.dev.vars`, `.env*`, Wrangler state, credentials, and diagnostic exports are ignored. Never commit real secrets.
 
-Share new links in the form `/join#invite=<token>`. The client clears the fragment and exchanges the token in a same-origin POST body before loading the session. Legacy path links still work and may appear in access logs. Replace saved path links when moving to this release. Existing approved cookies remain valid. Lost admission responses from a previous release require a fresh request if the browser never received its cookie.
+Share new links in the form `/join#invite=<token>`. The client clears the fragment and exchanges the token in a same-origin POST body before loading the session. Legacy paths are disabled and may appear in access logs. Replace saved path links when moving to this release. Existing approved cookies remain valid. Lost admission responses from a previous release require a fresh request if the browser never received its cookie.
 
 ## Milestone 5 realtime architecture
 

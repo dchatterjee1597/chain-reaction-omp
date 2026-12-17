@@ -142,12 +142,10 @@ async function connectAdmin(
 }
 
 async function exchangeInvite(testEnv: TestEnvironment): Promise<string> {
-  const response = await fetchWorker(
-    testEnv,
-    `/join/${encodeURIComponent(INVITE_TOKEN)}`,
-  );
-  expect(response.status).toBe(303);
-  expect(response.headers.get("Location")).toBe("/join");
+  const response = await post(testEnv, "/api/invitations/exchange", {
+    token: INVITE_TOKEN,
+  });
+  expect(response.status).toBe(200);
   return cookiePair(response);
 }
 
@@ -435,16 +433,34 @@ describe("Milestone 3 Worker authentication and admission", () => {
     ).toBe("UNAUTHENTICATED");
   });
 
-  it("exchanges a valid invitation for a short-lived cookie and clean redirect", async () => {
+  it("exposes counts only to authenticated admins and disables legacy paths", async () => {
+    const app = createEnvironment();
+    const { cookie } = await loginAdmin(app);
+    const res = await fetchWorker(app, "/api/admin/overview", {
+      headers: { Cookie: cookie },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      startsToday: 0,
+      guests: 0,
+      online: 0,
+      ready: 0,
+      watching: 0,
+      offers: 0,
+      playing: 0,
+      connections: 0,
+    });
+    const legacy = await fetchWorker(app, "/join/" + INVITE_TOKEN);
+    expect(legacy.headers.get("Location")).toBe("/join?state=unavailable");
+    expect(legacy.headers.has("Set-Cookie")).toBe(false);
+  });
+  it("exchanges a valid invitation for a short-lived cookie", async () => {
     const testEnv = createEnvironment();
-    const response = await fetchWorker(
-      testEnv,
-      `/join/${encodeURIComponent(INVITE_TOKEN)}`,
-    );
-
-    expect(response.status).toBe(303);
-    expect(response.headers.get("Location")).toBe("/join");
-    expect(response.headers.get("Location")).not.toContain(INVITE_TOKEN);
+    const response = await post(testEnv, "/api/invitations/exchange", {
+      token: INVITE_TOKEN,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.has("Location")).toBe(false);
     expect(response.headers.get("Set-Cookie")).toMatch(
       /^__Host-chain-invite=.*; Max-Age=900; Path=\/; Secure; HttpOnly; SameSite=Strict$/u,
     );

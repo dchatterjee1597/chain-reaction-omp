@@ -11,7 +11,7 @@
 
 ## Public and solo extension
 
-The current landing page offers public rooms and local single player as described in [Start playing](README.md#start-playing). These modes supersede the original private-only landing, desktop restriction and single-room assumption for public visitors. The version-one administrator, invitation, host hold, approval and private WebSocket requirements below continue to apply to the private room. Public games use the same board and move resolver, independent room membership, all-ready starts and forfeits. Solo uses the same engine locally. No production migration is implied by this change.
+The current landing page offers public rooms and local single player as described in [Start playing](README.md#start-playing). These modes supersede the original private-only landing, desktop restriction and single-room assumption for public visitors. The version-one administrator, invitation, host hold, approval and private WebSocket requirements below continue to apply to the private room. Public games use the same board and move resolver, independent room membership, one shared ready lobby, accepted 1v1 challenges, random first turns and forfeits. Solo uses the same engine locally. No production migration is implied by this change.
 
 ## 1. Authority and change control
 

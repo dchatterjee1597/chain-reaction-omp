@@ -1,6 +1,8 @@
 import type { GameState } from "../engine";
 
-export const SEATS = 8;
+export const MATCH_LIMIT = 12;
+export const DAILY_STARTS = 500;
+export const SEATS = 64;
 export const TURN_MS = 300_000;
 export const GRACE_MS = 90_000;
 export const colours = [
@@ -36,17 +38,29 @@ export interface Table {
   seats: Seat[];
   round: Round | null;
 }
+export interface Challenge {
+  id: string;
+  from: string;
+  to: string;
+  until: number;
+}
 export interface Update {
   now: number;
   me: string | null;
   table: Table | null;
-  rooms: { code: string; creator: string; players: number; playing: boolean }[];
   error: string;
+  idleAt: number;
+  lobby: Seat[];
+  offers: Challenge[];
+  matches: { code: string; names: string[]; watchers: number }[];
 }
 export type Command =
-  | { type: "create"; name: string }
-  | { type: "join"; code: string; name: string; watching: boolean }
-  | { type: "leave" | "ready" | "switch" | "again"; code: string }
+  | { type: "enter"; name: string }
+  | { type: "ready" | "stay" | "leave" }
+  | {
+      type: "challenge" | "accept" | "cancel" | "watch" | "back";
+      target: string;
+    }
   | {
       type: "move";
       code: string;

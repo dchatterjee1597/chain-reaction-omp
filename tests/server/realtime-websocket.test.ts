@@ -133,11 +133,10 @@ async function loginAdmin(
 }
 
 async function exchangeInvitation(testEnv: TestEnvironment): Promise<string> {
-  const response = await fetchWorker(
-    testEnv,
-    `/join/${encodeURIComponent(INVITE_TOKEN)}`,
-  );
-  expect(response.status).toBe(303);
+  const response = await post(testEnv, "/api/invitations/exchange", {
+    token: INVITE_TOKEN,
+  });
+  expect(response.status).toBe(200);
   return cookiePair(response);
 }
 
