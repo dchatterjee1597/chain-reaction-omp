@@ -162,3 +162,58 @@ it("reserves ongoing games when the daily start budget is exhausted", () => {
   expect(d.matches).toHaveLength(1);
   expect(command(d, "2", c, 86400000)).toBe("");
 });
+
+it("restores a serialized lobby backup into independent storage after eviction", async () => {
+  const source = env.PUBLIC_LOBBY.getByName("backup-source");
+  const target = env.PUBLIC_LOBBY.getByName("restore-target");
+  const d = fill(4);
+  const m = pair(d);
+  const key = d.users.find((u) => u.id === active(m.game))?.key ?? "";
+  expect(
+    command(
+      d,
+      key,
+      { type: "move", match: m.id, code: m.id, revision: 0, row: 0, column: 0 },
+      1,
+    ),
+  ).toBe("");
+  d.snapshots = { day: 0, count: 10000 };
+  const backup = await runInDurableObject(source, (_, ctx) => {
+    ctx.storage.kv.put("lobby-v2", d);
+    return JSON.stringify(ctx.storage.kv.get("lobby-v2"));
+  });
+  await runInDurableObject(target, async (_, ctx) => {
+    const restored = JSON.parse(backup) as Directory;
+    ctx.storage.kv.put("lobby-v2", restored);
+    await ctx.storage.setAlarm(Date.now() + nextDeadline(restored) - 1);
+  });
+  await evictDurableObject(target);
+  await runInDurableObject(target, async (_, ctx) => {
+    const restored = ctx.storage.kv.get<Directory>("lobby-v2");
+    if (!restored) throw Error("Missing backup");
+    expect(restored).toEqual(d);
+    expect(await ctx.storage.getAlarm()).toBeTruthy();
+    const challenge = {
+      type: "challenge",
+      target: restored.users[3]?.id ?? "",
+    } as const;
+    expect(command(restored, "2", challenge, 2)).toContain("budget full");
+    const next = restored.users.find((u) => u.id === active(m.game))?.key ?? "";
+    expect(
+      command(
+        restored,
+        next,
+        {
+          type: "move",
+          match: m.id,
+          code: m.id,
+          revision: 1,
+          row: 1,
+          column: 1,
+        },
+        2,
+      ),
+    ).toBe("");
+    expect(command(restored, "2", challenge, 86400000)).toBe("");
+  });
+});

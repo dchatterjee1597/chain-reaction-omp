@@ -20,7 +20,9 @@ interface Member extends Seat {
   idleAt: number;
   readyUntil: number;
 }
+export const SNAPSHOT_LIMIT = 10000;
 export interface Directory {
+  snapshots?: { day: number; count: number };
   budget?: { day: number; starts: number };
   users: Member[];
   matches: Round[];
@@ -250,7 +252,10 @@ export function command(
   if (!p || p === u || !u.ready || !p.ready || p.match || p.awayUntil !== null)
     return "Challenge no longer available.";
   const day = Math.floor(now / 86400000);
-  if (d.budget?.day === day && d.budget.starts >= DAILY_STARTS)
+  if (
+    (d.budget?.day === day && d.budget.starts >= DAILY_STARTS) ||
+    (d.snapshots?.day === day && d.snapshots.count >= SNAPSHOT_LIMIT)
+  )
     return "Daily match budget full. New games resume at midnight UTC.";
   if (d.matches.filter((m) => !m.result).length >= MATCH_LIMIT)
     return "All 12 matches are busy.";

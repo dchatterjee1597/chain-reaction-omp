@@ -3,6 +3,7 @@ import { apiError, jsonResponse, validateSameOrigin } from "./http";
 import { parseCookies, serializeSecureCookie } from "./security/cookies";
 import { encodeBase64Url } from "./security/encoding";
 import {
+  SNAPSHOT_LIMIT,
   command,
   empty,
   locate,
@@ -119,10 +120,29 @@ export class PublicLobby extends DurableObject<Env> {
   private load() {
     return this.ctx.storage.kv.get<Directory>("lobby-v2") ?? empty();
   }
-  private sync(rooms: Directory, now: number, actor?: WebSocket, error = "") {
-    const previous = this.load();
+  private sync(
+    previous: Directory,
+    rooms: Directory,
+    now: number,
+    actor?: WebSocket,
+    error = "",
+  ) {
     const changed = JSON.stringify(previous) !== JSON.stringify(rooms);
-    if (changed) this.ctx.storage.kv.put("lobby-v2", rooms);
+    if (changed) {
+      const day = Math.floor(now / 86400000);
+      const count =
+        (previous.snapshots?.day === day ? previous.snapshots.count : 0) + 1;
+      rooms.snapshots = { day, count };
+      this.ctx.storage.kv.put("lobby-v2", rooms);
+      if ([0.5, 0.8, 1].some((fraction) => count === SNAPSHOT_LIMIT * fraction))
+        console.warn(
+          JSON.stringify({
+            event: "public_snapshot_budget",
+            count,
+            limit: SNAPSHOT_LIMIT,
+          }),
+        );
+    }
     let deadline = nextDeadline(rooms);
     for (const socket of this.ctx.getWebSockets()) {
       const data = info(socket);
@@ -130,12 +150,13 @@ export class PublicLobby extends DurableObject<Env> {
       deadline = Math.min(deadline, data.last + STALE);
       if (!changed && actor !== socket) continue;
       const update = view(rooms, data.key, now, actor === socket ? error : "");
+      const payload = JSON.stringify(update);
       if (actor !== socket) {
         const old = view(previous, data.key, now);
-        if (JSON.stringify(old) === JSON.stringify(update)) continue;
+        if (JSON.stringify(old) === payload) continue;
       }
       try {
-        socket.send(JSON.stringify(update));
+        socket.send(payload);
       } catch {
         socket.close(4000, "Connection lost");
       }
@@ -148,7 +169,8 @@ export class PublicLobby extends DurableObject<Env> {
     const network = request.headers.get("network");
     if (!key || !network) return apiError(403, "Missing session");
     const now = Date.now();
-    const rooms = this.load();
+    const previous = this.load();
+    const rooms = structuredClone(previous);
     sweep(rooms, now);
     const older = this.ctx.getWebSockets(key);
     if (
@@ -173,7 +195,7 @@ export class PublicLobby extends DurableObject<Env> {
       closed: false,
     });
     presence(rooms, key, true, now);
-    await this.sync(rooms, now, ws);
+    await this.sync(previous, rooms, now, ws);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
   override async webSocketMessage(
@@ -204,7 +226,8 @@ export class PublicLobby extends DurableObject<Env> {
       return;
     }
     const c = parse(message);
-    const rooms = this.load();
+    const previous = this.load();
+    const rooms = structuredClone(previous);
     sweep(rooms, now);
     const error = c ? command(rooms, data.key, c, now) : "Invalid action.";
     if (!error && c?.type === "accept")
@@ -216,17 +239,18 @@ export class PublicLobby extends DurableObject<Env> {
       );
     if (error.includes("full") || error.includes("busy"))
       console.warn(JSON.stringify({ event: "public_capacity_reached" }));
-    await this.sync(rooms, now, ws, error);
+    await this.sync(previous, rooms, now, ws, error);
   }
   private async disconnect(ws: WebSocket) {
     const data = info(ws);
     if (data.closed) return;
     ws.serializeAttachment({ ...data, closed: true });
-    const rooms = this.load();
+    const previous = this.load();
+    const rooms = structuredClone(previous);
     const now = Date.now();
     sweep(rooms, now);
     presence(rooms, data.key, false, now);
-    await this.sync(rooms, now);
+    await this.sync(previous, rooms, now);
   }
   override async webSocketClose(ws: WebSocket) {
     await this.disconnect(ws);
@@ -235,7 +259,8 @@ export class PublicLobby extends DurableObject<Env> {
     await this.disconnect(ws);
   }
   override async alarm() {
-    const rooms = this.load();
+    const previous = this.load();
+    const rooms = structuredClone(previous);
     const now = Date.now();
     const live = new Set<string>();
     for (const ws of this.ctx.getWebSockets()) {
@@ -249,6 +274,6 @@ export class PublicLobby extends DurableObject<Env> {
     for (const s of rooms.users)
       if (!live.has(s.key)) presence(rooms, s.key, false, now);
     sweep(rooms, now);
-    await this.sync(rooms, now);
+    await this.sync(previous, rooms, now);
   }
 }
