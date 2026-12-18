@@ -1,5 +1,7 @@
 # Chain Reaction OMP
 
+[Play online](https://chain-reaction-omp.dcprojects.workers.dev/) · [Player guide](docs/PLAY.md) · [Project guide](docs/README.md) · [Release checks](https://github.com/dchatterjee1597/chain-reaction-omp/actions/workflows/ci.yml)
+
 Play Chain Reaction against Ion in your browser, or challenge another player and watch live matches from a shared lobby. Public play needs no invitation, account or administrator.
 
 [MIT license](LICENSE) · [Third-party notices](public/notices.txt) · [Privacy](public/privacy.html) · [Contributing](CONTRIBUTING.md)
