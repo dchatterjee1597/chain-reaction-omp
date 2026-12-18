@@ -25,4 +25,4 @@ Summarize the change, tests run and any remaining limitations. Include screensho
 
 ## Hosting a fork
 
-Review [the privacy notice](public/privacy.html) and supply the operator's identity, private contact channel and actual logging and backup practices before launch. Keep the license and bundled notices with distributions. Treat the historical private deployment notes as background.
+Follow the [hosting guide](docs/DEPLOYMENT.md) to configure your own Worker, credentials and privacy notice. Keep the license and bundled notices with distributions.

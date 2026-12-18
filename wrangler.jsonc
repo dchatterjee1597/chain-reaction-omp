@@ -19,7 +19,6 @@
       },
     ],
   },
-  // SPEC.md requires this supported legacy migration form for the initial class.
   "migrations": [
     {
       "tag": "v1",
